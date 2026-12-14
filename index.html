@@ -6,32 +6,29 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.pluggy.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
-<meta name="theme-color" content="#0f172a">
+<meta name="theme-color" content="#0b1020">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Meu Financeiro">
 <title>Meu Controle Financeiro</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="lock" class="lock"></div>
 <div id="app" class="hidden">
   <header class="top">
-    <h1 id="title">Resumo</h1>
-    <button id="btnLock" class="icon-btn" aria-label="Bloquear">🔒</button>
+    <img class="logo" src="icon-192.png" alt="">
+    <div class="ttl"><b>Meu Controle Financeiro</b><small id="sub"></small></div>
+    <button id="btnSet" class="ibtn" aria-label="Ajustes"></button>
+    <button id="btnLock" class="ibtn" aria-label="Bloquear"></button>
   </header>
   <main id="view"></main>
-  <nav class="tabs">
-    <button data-tab="resumo" class="active"><span>🏠</span>Resumo</button>
-    <button data-tab="pessoas"><span>👥</span>Pessoas</button>
-    <button data-tab="compras"><span>🧾</span>Compras</button>
-    <button data-tab="contas"><span>🏦</span>Contas</button>
-    <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
-  </nav>
 </div>
+<nav id="tabbar" class="tabs hidden"></nav>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="vault.js"></script>
