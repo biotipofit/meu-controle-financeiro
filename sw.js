@@ -1,5 +1,5 @@
 // Cache do app para funcionar offline. Só arquivos do próprio app; nenhum dado pessoal.
-const C = 'financeiro-v15';
+const C = 'financeiro-v16';
 const FILES = ['./', 'index.html', 'styles.css', 'vault.js', 'app.js', 'manifest.webmanifest', 'favicon.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k))))); self.clients.claim(); });

@@ -69,6 +69,11 @@ function emptyData() {
 // ---------- persistência ----------
 let saveTimer = null;
 function persist() { clearTimeout(saveTimer); saveTimer = setTimeout(() => Vault.save(S).catch((e) => toast('Erro ao salvar: ' + e.message)), 150); }
+function toastUndo(msg, snap) {
+  const t = $('#toast'); toast(msg, 9000);
+  t.innerHTML = `${esc(msg)} <button class="chip" id="undoB" style="margin-left:8px;background:#0b1020;color:#fff">↶ Desfazer</button>`; t.style.pointerEvents = 'auto';
+  $('#undoB').onclick = () => { Object.assign(S, JSON.parse(snap)); persist(); t.classList.add('hidden'); render(); toast('Desfeito.'); };
+}
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); t.style.animation = 'none'; void t.offsetWidth; t.style.animation = ''; clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), ms); }
 
 // ---------- regras de negócio ----------
@@ -318,11 +323,12 @@ function editItem(kind, o, m, back) {
     $$('[data-sc]', root).forEach((b) => b.onclick = () => { scope = b.dataset.sc; $$('[data-sc]', root).forEach((x) => x.classList.toggle('on', x === b)); $('#ed').textContent = scope === 'fwd' ? `Excluir de ${mLabel(m)} em diante` : 'Excluir só neste mês'; });
     if (rec) $('#ed').textContent = 'Excluir só neste mês';
     const apply = (vals) => {
+      const snap = JSON.stringify({ budget: S.budget, fixed: S.fixed, income: S.income });
       if (kind === 'plan') {
         const list = scope === 'fwd' ? S.budget.filter((b) => b.label === o.label && b.month >= m) : [o];
         if (vals) list.forEach((b) => Object.assign(b, vals)); else S.budget = S.budget.filter((b) => !list.includes(b));
       } else splitRec(isInc ? S.income : S.fixed, o, m, scope, vals);
-      persist(); closeModal(); if (back) back(); render();
+      persist(); closeModal(); if (back) back(); render(); toastUndo(vals ? 'Alterado.' : 'Excluído.', snap);
     };
     $('#es').onclick = () => { const l = $('#en').value.trim().toUpperCase(), v = num($('#ev').value) || 0; if (!l) return toast('Preencha o nome.'); if (isInc && !v) return toast('Informe o valor.'); apply({ label: l, amount: v }); };
     $('#ed').onclick = () => apply(null);
@@ -528,6 +534,25 @@ function myItems(m) {
   r.contracts.forEach(([c, v]) => rows.push({ label: `${c.name}${c.n ? ` (${mDiff(c.start, m) + 1}/${c.n})` : ''}`, amount: v, kind: 'contrato', id: c.id }));
   return { r, rows };
 }
+function restoreYear(y) {
+  modal(`<h3>Restaurar contas de ${y}</h3><p class="mut">Volta as contas de ${y} exatamente como estão na planilha (dízimo, faculdade, parcelas etc.). Suas compras de cartão, contas que você criou no app e entradas não são mexidas.</p>
+    <label>Arquivo importar-historico</label><input type="file" id="rf" accept=".json,application/json"><label>Senha do arquivo</label><input id="rp" type="password" autocomplete="off">
+    <button class="btn" id="rgo">Restaurar ${y}</button>`, () => {
+    $('#rgo').onclick = async () => {
+      const f = $('#rf').files[0]; if (!f) return toast('Escolha o arquivo.');
+      $('#rgo').disabled = true;
+      try {
+        const obj = await Vault.openFile(await f.text(), $('#rp').value);
+        if (obj.kind !== 'planilhas') throw new Error('Use o arquivo importar-historico.');
+        const snap = JSON.stringify({ budget: S.budget, fixed: S.fixed, income: S.income, salary: S.salary });
+        const items = (obj.budget || []).filter((b) => b.month.startsWith(y));
+        S.budget = S.budget.filter((b) => !b.month.startsWith(y)).concat(items.map((b) => ({ ...b })));
+        if (obj.salary && obj.salary[y] != null) S.salary[y] = obj.salary[y];
+        persist(); closeModal(); render(); toastUndo(`${items.length} contas de ${y} restauradas.`, snap);
+      } catch (e) { toast(e.message); $('#rgo').disabled = false; }
+    };
+  });
+}
 let EDREF = [];
 function vMes() {
   EDREF = [];
@@ -549,7 +574,8 @@ function vMes() {
     <div class="stagger">
     <div class="card"><h2>${ic('wallet', 16)} Minhas dívidas ${y}</h2>
       <div class="grid2"><div class="stat"><small>Gastos no ano</small><b>${money(yearSpent)}</b></div><div class="stat"><small>Sobrou no ano</small><b class="${yearLeft < 0 ? 'bad' : 'ok'}">${money(yearLeft)}</b></div></div>
-      <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num mês para adicionar ou tirar contas.</small></div>
+      <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num item para editar ou excluir.</small>
+      <button class="btn sm sec" id="mrest" style="margin-top:10px">${ic('download', 16)} Restaurar contas da planilha de ${y}</button></div>
     <div class="mgrid">
     ${all.map(({ m, r, rows }) => `<div class="card mcard ${m === cm ? 'now' : ''}" id="mc-${m}">
       <div class="mh"><b>${esc(MESES[+m.slice(5) - 1])}</b><span class="click" data-msal="${m}">Salário ${brl(r.sal)} ✎</span></div>
@@ -565,6 +591,7 @@ function vMes() {
   const now = $('#mc-' + cm); if (now && y === cm.slice(0, 4)) setTimeout(() => now.scrollIntoView({ block: 'center' }), 50);
   $$('[data-my]').forEach((b) => b.onclick = () => { UI.mesY = b.dataset.my; render(); });
   $$('[data-mie]').forEach((r) => r.onclick = () => { const [k, o, m] = EDREF[+r.dataset.mie]; editItem(k, o, m); });
+  $('#mrest').onclick = () => restoreYear(y);
   $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
   $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
   $$('[data-msal]').forEach((s) => s.onclick = () => { const m = s.dataset.msal; UI.mm = m; salModal(m, render); });
