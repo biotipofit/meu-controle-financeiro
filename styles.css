@@ -166,3 +166,63 @@ body.themed .top{background:color-mix(in srgb,var(--tint) 22%,rgba(11,16,32,.78)
 body.themed .card{border-color:color-mix(in srgb,var(--tint) 35%,transparent)}
 html,body,.top,.card,.mchip,.btn,.tabs .ti{transition:background .35s,border-color .35s,box-shadow .35s}
 .hero .row .l small{color:rgba(255,255,255,.88)}
+
+/* ---------- relatório PDF ---------- */
+#print{display:none}
+@media print{
+  @page{size:A4;margin:14mm 13mm 16mm;
+    @bottom-left{content:"Meu Controle Financeiro · Relatório de Faturas";font:8pt Arial,sans-serif;color:#8a94a6}
+    @bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#8a94a6}}
+  html:has(body.printing),body.printing{background:#fff!important;color:#1b2333!important;padding:0!important;min-height:0!important}
+  body.printing>*:not(#print){display:none!important}
+  body.printing #print{display:block;font:9.5pt/1.4 "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#1b2333;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print *{box-sizing:border-box}
+  #print .rh{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(120deg,#0f1b3d,#27357a);color:#fff;border-radius:10px;padding:14px 18px}
+  #print .rb{display:flex;gap:12px;align-items:center}
+  #print .rb img{width:46px;height:46px;border-radius:11px;background:#fff}
+  #print .rk{font-size:7.5pt;letter-spacing:.12em;text-transform:uppercase;opacity:.75}
+  #print h1{font-size:18pt;margin:1px 0 0;font-weight:700;letter-spacing:-.01em}
+  #print .rp{text-align:right}
+  #print .rp b{display:block;font-size:13pt}
+  #print .rp small{opacity:.8;font-size:8.5pt}
+  #print .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 4px}
+  #print .kp div{border:1px solid #e3e8f0;border-radius:8px;padding:8px 10px;border-top:3px solid #3b5bdb}
+  #print .kp div:nth-child(2){border-top-color:#e67700}
+  #print .kp div:nth-child(3){border-top-color:#2b8a3e}
+  #print .kp div:nth-child(4){border-top-color:#7048e8}
+  #print .kp span{display:block;font-size:7.5pt;color:#5c6b82;text-transform:uppercase;letter-spacing:.06em}
+  #print .kp b{display:block;font-size:13pt;margin:2px 0 0;font-variant-numeric:tabular-nums}
+  #print .kp small{color:#8a94a6;font-size:7.5pt}
+  #print h2{font-size:11pt;margin:16px 0 7px;color:#0f1b3d;display:flex;align-items:center;gap:8px;page-break-after:avoid}
+  #print h2 i{font-style:normal;background:#0f1b3d;color:#fff;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:8.5pt}
+  #print .brk{page-break-before:always;margin-top:0}
+  #print table.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  #print .t th{background:#f1f4f9;color:#5c6b82;font-size:7.5pt;text-transform:uppercase;letter-spacing:.05em;font-weight:600;padding:6px 8px;text-align:left;border-bottom:1px solid #d5dce8}
+  #print .t td{padding:5px 8px;border-bottom:1px solid #edf0f5;vertical-align:middle}
+  #print .t tbody tr:nth-child(even) td{background:#fafbfd}
+  #print .t tr{page-break-inside:avoid}
+  #print .t td,#print .t th{text-align:left;white-space:normal}
+  #print .t .n{text-align:right;white-space:nowrap}
+  #print .t .z{color:#c0c7d3}
+  #print .t .tot{background:#eef2ff!important}
+  #print .t tfoot td,#print .t tfoot .tot{font-weight:700;background:#0f1b3d!important;color:#fff;border:0;padding:7px 8px}
+  #print .mx{font-size:8.5pt}
+  #print .bn{display:flex;align-items:center;gap:8px}
+  #print .rl{position:relative;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;color:#fff;font-size:7pt;font-weight:700;overflow:hidden;flex:none}
+  #print .rl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #print .st{display:inline-block;padding:2px 8px;border-radius:20px;font-size:7.5pt;font-weight:600}
+  #print .st.ok{background:#e6f6ea;color:#2b8a3e}
+  #print .st.op{background:#fff4e0;color:#b35c00}
+  #print .bc{border:1px solid #e3e8f0;border-left:4px solid var(--c);border-radius:8px;padding:10px 12px;margin:0 0 12px;page-break-inside:avoid}
+  #print .bh{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  #print .bt{flex:1}
+  #print .bt b{font-size:11.5pt;display:block}
+  #print .bt small{color:#5c6b82;font-size:8pt}
+  #print .bv{text-align:right}
+  #print .bv b{display:block;font-size:13pt;margin-top:2px;font-variant-numeric:tabular-nums}
+  #print .pbar{width:42%}
+  #print .pbar span{display:block;height:7px;border-radius:4px;background:var(--c)}
+  #print .it{margin-top:8px;font-size:8pt}
+  #print .it th{background:#fafbfd}
+  #print .rf{margin-top:14px;padding-top:8px;border-top:1px solid #e3e8f0;color:#8a94a6;font-size:7.5pt;text-align:center}
+}

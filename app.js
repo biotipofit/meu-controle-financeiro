@@ -34,6 +34,7 @@ const P = {
   wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><path d="M16 14h.01"/>',
   finger: '<path d="M12 11v4M8 12a4 4 0 0 1 8 0v3a8 8 0 0 1-1 4"/><path d="M5 13a7 7 0 0 1 14-2"/><path d="M9 20a10 10 0 0 0 1-5"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
 };
 const ic = (n, s = 22) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${P[n]}</svg>`;
 
@@ -417,6 +418,7 @@ function vFaturas() {
     <div class="stagger">
     ${UI.fBank ? `<div class="hero" style="background:${bankGrad(UI.fBank)}"><div class="row" style="border:0;padding:0">${bIco(UI.fBank, ';width:52px;height:52px;background:#fff;color:' + bankColor(UI.fBank))}<div class="l"><b style="font-size:20px">${esc(UI.fBank)}</b><small>vence dia ${bank(UI.fBank).due} · fecha dia ${bank(UI.fBank).close}</small></div></div>
       <small>Fatura de ${mLong(m)}</small><div class="v" style="margin-bottom:0">${money(tot)}</div></div>` : `<div class="card"><h2>Total das faturas · ${mLong(m)}</h2><div class="big">${money(tot)}</div><small class="mut">Toque numa fatura para ver os lançamentos e conferir com o valor do banco.</small></div>`}
+    <button class="btn sec" id="pdf" style="margin:0 0 14px">${ic('doc', 18)} Gerar PDF deste mês</button>
     ${list.map(({ b, v }) => { const k = invKey(b, m), paid = invoicePaid(b, m), real = S.invReal[k], diff = real != null ? Math.round((real - v) * 100) / 100 : null;
       return `<div class="card click press" data-inv="${esc(b)}"><div class="row" style="border:0">${bIco(b, '')}
         <div class="l"><b>${esc(b)}</b><small>vence ${dmy(dueDate(b, m))}</small></div><div class="r"><b style="font-size:19px">${brl(v)}</b><br>
@@ -426,6 +428,7 @@ function vFaturas() {
   const sel = $('#ms .on'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' });
   $$('[data-m]').forEach((b) => b.onclick = () => { UI.fMonth = b.dataset.m; render(); });
   $$('[data-fb]').forEach((b) => b.onclick = () => { UI.fBank = b.dataset.fb; render(); });
+  $('#pdf').onclick = () => pdfModal(m);
   $$('[data-inv]').forEach((c) => c.onclick = () => openInvoice(c.dataset.inv, m));
   fab(() => newTx(), 'Nova compra');
 }
@@ -446,6 +449,71 @@ function openInvoice(b, m) {
     $('#pay').onclick = () => { S.invoices[k] = !paid; persist(); closeModal(); render(); toast(!paid ? 'Fatura marcada como paga.' : 'Fatura reaberta.'); };
     $$('[data-tx]').forEach((r) => r.onclick = () => editTx(S.tx.find((t) => t.id === r.dataset.tx), () => openInvoice(b, m)));
     $('#add').onclick = () => newTx({ bank: b, month: m });
+  });
+}
+
+// ---------- PDF (impressão local) ----------
+function pdfReport(m, bankF, detail) {
+  const inv = invoices();
+  const bks = Object.keys(inv).filter((k) => k.endsWith('|' + m)).map((k) => k.split('|')[0]).filter((b) => !bankF || b === bankF);
+  const data = bks.map((b) => {
+    const items = S.tx.filter((t) => t.bank === b && t.month === m).sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+    const per = {}; items.forEach((t) => { const p = t.person || ''; per[p] = (per[p] || 0) + t.amount; });
+    return { b, items, per, tot: items.reduce((s, t) => s + t.amount, 0), paid: invoicePaid(b, m) };
+  }).sort((a, b) => b.tot - a.tot);
+  const pTot = (p) => data.reduce((s, d) => s + (d.per[p] || 0), 0);
+  const people = [...new Set(data.flatMap((d) => Object.keys(d.per)))].sort((a, b) => (a === 'EU' ? -1 : b === 'EU' ? 1 : pTot(b) - pTot(a)));
+  const grand = data.reduce((s, d) => s + d.tot, 0);
+  const open = data.filter((d) => !d.paid).reduce((s, d) => s + d.tot, 0);
+  const mine = pTot('EU'), others = grand - mine;
+  const pct = (v, t) => (t ? (v / t * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '0%');
+  const logo = (b, s = 26) => `<span class="rl" style="width:${s}px;height:${s}px;background:${bankColor(b)}">${esc(initials(b))}<img src="logos/${slug(b)}.png" alt="" class="blogo"></span>`;
+  const now = new Date(), gen = `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  const status = (p) => `<span class="st ${p ? 'ok' : 'op'}">${p ? 'Paga' : 'Em aberto'}</span>`;
+  const html = `
+  <header class="rh"><div class="rb"><img src="icon-192.png" alt=""><div><div class="rk">Meu Controle Financeiro</div><h1>Relatório de Faturas</h1></div></div>
+    <div class="rp"><div class="rk">Competência</div><b>${esc(mLong(m).charAt(0).toUpperCase() + mLong(m).slice(1))}</b><small>${bankF ? esc(bankF) : 'Todos os cartões'}</small></div></header>
+  <div class="kp">
+    <div><span>Total das faturas</span><b>${brl(grand)}</b><small>${data.length} fatura(s)</small></div>
+    <div><span>Em aberto</span><b>${brl(open)}</b><small>${data.filter((d) => !d.paid).length} a pagar</small></div>
+    <div><span>Minha parte</span><b>${brl(mine)}</b><small>${pct(mine, grand)} do total</small></div>
+    <div><span>Parte de terceiros</span><b>${brl(others)}</b><small>${people.filter((p) => p !== 'EU').length} pessoa(s)</small></div>
+  </div>
+  <h2><i>1</i>Resumo por fatura</h2>
+  <table class="t"><thead><tr><th>Cartão</th><th>Vencimento</th><th>Situação</th><th class="n">Lançamentos</th><th class="n">Valor</th></tr></thead><tbody>
+  ${data.map((d) => `<tr><td><div class="bn">${logo(d.b)}<b>${esc(d.b)}</b></div></td><td>${dmy(dueDate(d.b, m))}</td><td>${status(d.paid)}</td><td class="n">${d.items.length}</td><td class="n"><b>${brl(d.tot)}</b></td></tr>`).join('')}
+  </tbody><tfoot><tr><td colspan="4">Total do mês</td><td class="n">${brl(grand)}</td></tr></tfoot></table>
+  <h2><i>2</i>Gastos por pessoa em cada fatura</h2>
+  <table class="t mx"><thead><tr><th>Pessoa</th>${data.map((d) => `<th class="n">${esc(d.b)}</th>`).join('')}<th class="n tot">Total</th><th class="n">%</th></tr></thead><tbody>
+  ${people.map((p) => `<tr><td><b>${esc(pName(p))}</b></td>${data.map((d) => `<td class="n ${d.per[p] ? '' : 'z'}">${d.per[p] ? brl(d.per[p]) : '—'}</td>`).join('')}<td class="n tot"><b>${brl(pTot(p))}</b></td><td class="n">${pct(pTot(p), grand)}</td></tr>`).join('')}
+  </tbody><tfoot><tr><td>Total</td>${data.map((d) => `<td class="n">${brl(d.tot)}</td>`).join('')}<td class="n tot">${brl(grand)}</td><td class="n">100%</td></tr></tfoot></table>
+  <h2 class="brk"><i>3</i>Detalhamento por cartão</h2>
+  ${data.map((d) => `<section class="bc" style="--c:${bankColor(d.b)}">
+    <div class="bh">${logo(d.b, 34)}<div class="bt"><b>${esc(d.b)}</b><small>Fatura ${esc(mLong(m))} · vencimento ${dmy(dueDate(d.b, m))}</small></div><div class="bv">${status(d.paid)}<b>${brl(d.tot)}</b></div></div>
+    <table class="t pp"><thead><tr><th>Pessoa</th><th>Participação</th><th class="n">%</th><th class="n">Valor</th></tr></thead><tbody>
+    ${Object.entries(d.per).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<tr><td><b>${esc(pName(p))}</b></td><td class="pbar"><span style="width:${d.tot ? Math.max(1, v / d.tot * 100) : 0}%"></span></td><td class="n">${pct(v, d.tot)}</td><td class="n"><b>${brl(v)}</b></td></tr>`).join('')}
+    </tbody></table>
+    ${detail ? `<table class="t it"><thead><tr><th>Data</th><th>Descrição</th><th>Pessoa</th><th class="n">Valor</th></tr></thead><tbody>
+      ${d.items.map((t) => `<tr><td>${dmy(t.date)}</td><td>${esc(t.desc)}</td><td>${esc(pName(t.person))}</td><td class="n">${brl(t.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
+  </section>`).join('')}
+  <footer class="rf">Gerado em ${gen} · Relatório gerado no próprio aparelho, sem envio de dados.</footer>`;
+  const el = $('#print'); el.innerHTML = html;
+  const title = document.title; document.title = `Relatorio-Faturas-${m}${bankF ? '-' + slug(bankF) : ''}`;
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); el.innerHTML = ''; document.title = title; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 400);
+}
+function pdfModal(m) {
+  const ms = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[1]))].sort().reverse();
+  const bks = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[0]))].sort();
+  modal(`<h2 style="margin-top:4px">${ic('doc', 20)} Gerar PDF das faturas</h2>
+    <label>Mês da fatura</label><select id="pm">${ms.map((x) => `<option value="${x}" ${x === m ? 'selected' : ''}>${esc(mLong(x))}</option>`).join('')}</select>
+    <label>Cartão</label><select id="pb"><option value="">Todos os cartões</option>${bks.map((b) => `<option ${b === UI.fBank ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+    <label><input type="checkbox" id="pd" style="width:auto"> Incluir a lista de compras de cada fatura</label>
+    <p class="mut" style="font-size:13px">Vai abrir a tela de impressão. Escolha <b>“Salvar como PDF”</b> como impressora. Tudo é feito no seu aparelho, nada é enviado para fora.</p>
+    <button class="btn" id="go">Gerar PDF</button>`, () => {
+    $('#go').onclick = () => { const mm = $('#pm').value, bb = $('#pb').value, dd = $('#pd').checked; closeModal(); pdfReport(mm, bb, dd); };
   });
 }
 
