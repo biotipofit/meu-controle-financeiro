@@ -299,12 +299,41 @@ function bindMyMonth(m, rerender) {
   $('#editSal').onclick = () => salModal(m, rerender);
   $('#bills').onclick = () => billsModal(m, rerender);
 }
+// Editar uma conta (planilha ou fixa) ou uma entrada, só no mês ou daquele mês em diante
+function splitRec(arr, o, m, scope, vals) {
+  const E = o.end || '', parts = [];
+  if (o.start < m) parts.push({ ...o, end: addMonths(m, -1) });
+  if (vals) parts.push({ ...o, ...vals, id: uid(), start: m, end: scope === 'only' ? m : E });
+  if (scope === 'only' && (E === '' || E > m)) parts.push({ ...o, id: uid(), start: addMonths(m, 1), end: E });
+  const i = arr.indexOf(o); arr.splice(i, 1, ...parts);
+}
+function editItem(kind, o, m, back) {
+  const isInc = kind === 'inc', rec = kind === 'plan' ? S.budget.some((b) => b !== o && b.label === o.label && b.month > m) : !(o.start === m && o.end === m);
+  modal(`<h3>Editar ${isInc ? 'entrada' : 'conta'} · ${mLabel(m)}</h3>
+    <label>Nome</label><input id="en" value="${esc(o.label)}">
+    <label>Valor</label><input id="ev" inputmode="decimal" value="${o.amount ? String(o.amount).replace('.', ',') : ''}" placeholder="${isInc ? '0,00' : 'vazio = lembrete'}">
+    ${rec ? `<label>Aplicar a mudança</label><div class="chips"><button class="chip on" data-sc="only">Só em ${mLabel(m)}</button><button class="chip" data-sc="fwd">De ${mLabel(m)} em diante</button></div>` : ''}
+    <button class="btn" id="es">Salvar</button><button class="btn danger" id="ed">Excluir${rec ? '' : ''}</button>`, (root) => {
+    let scope = 'only';
+    $$('[data-sc]', root).forEach((b) => b.onclick = () => { scope = b.dataset.sc; $$('[data-sc]', root).forEach((x) => x.classList.toggle('on', x === b)); $('#ed').textContent = scope === 'fwd' ? `Excluir de ${mLabel(m)} em diante` : 'Excluir só neste mês'; });
+    if (rec) $('#ed').textContent = 'Excluir só neste mês';
+    const apply = (vals) => {
+      if (kind === 'plan') {
+        const list = scope === 'fwd' ? S.budget.filter((b) => b.label === o.label && b.month >= m) : [o];
+        if (vals) list.forEach((b) => Object.assign(b, vals)); else S.budget = S.budget.filter((b) => !list.includes(b));
+      } else splitRec(isInc ? S.income : S.fixed, o, m, scope, vals);
+      persist(); closeModal(); if (back) back(); render();
+    };
+    $('#es').onclick = () => { const l = $('#en').value.trim().toUpperCase(), v = num($('#ev').value) || 0; if (!l) return toast('Preencha o nome.'); if (isInc && !v) return toast('Informe o valor.'); apply({ label: l, amount: v }); };
+    $('#ed').onclick = () => apply(null);
+  });
+}
 function salModal(m, rerender) {
   const inc = incomeOf(m);
   modal(`<h3>Entradas · ${mLong(m)}</h3><label>Salário líquido (valor que cai na conta)</label><input id="sv" inputmode="decimal" value="${String(salaryOf(m)).replace('.', ',')}">
     <label><input type="checkbox" id="sall" checked style="width:auto"> Usar esse valor de ${mLabel(m)} em diante</label><button class="btn" id="ok">Salvar salário</button>
     ${H2('Outras entradas')}
-    ${inc.map((x) => `<div class="row"><div class="l">${esc(x.label)}<small>${x.end === x.start ? 'só neste mês' : 'todo mês'}</small></div><div class="r">${brl(x.amount)} <button class="chip" data-ri="${x.id}">✕</button></div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
+    ${inc.map((x) => `<div class="row click" data-ei="${x.id}"><div class="l">${esc(x.label)}<small>${x.end === x.start ? 'só neste mês' : 'todo mês'} · toque para editar</small></div><div class="r">${brl(x.amount)} ✎</div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
     <label>Nova entrada (freela, aluguel, venda...)</label><div class="grid2"><input id="il" placeholder="Ex.: Freela"><input id="iv" inputmode="decimal" placeholder="Valor"></div>
     <label><input type="checkbox" id="irep" style="width:auto"> Repetir todo mês a partir de ${mLabel(m)}</label><button class="btn sec" id="iadd">${ic('plus', 18)} Adicionar entrada</button>`, () => {
     $('#ok').onclick = () => {
@@ -313,7 +342,7 @@ function salModal(m, rerender) {
       else S.salaryM[m] = v;
       persist(); closeModal(); rerender();
     };
-    $$('[data-ri]').forEach((b) => b.onclick = () => { S.income = S.income.filter((x) => x.id !== b.dataset.ri); persist(); salModal(m, rerender); rerender(); });
+    $$('[data-ei]').forEach((b) => b.onclick = () => editItem('inc', S.income.find((x) => x.id === b.dataset.ei), m, () => salModal(m, rerender)));
     $('#iadd').onclick = () => {
       const l = $('#il').value.trim(), v = num($('#iv').value); if (!l || !v) return toast('Preencha nome e valor.');
       S.income.push({ id: uid(), label: l.toUpperCase(), amount: v, start: m, end: $('#irep').checked ? '' : m }); persist(); salModal(m, rerender); rerender();
@@ -322,12 +351,11 @@ function salModal(m, rerender) {
 }
 function billsModal(m, rerender) {
   const r = myMonth(m);
-  modal(`<h3>Contas fixas · ${mLong(m)}</h3><p class="mut">Gastos seus que não são cartão nem empréstimo.</p>
-    ${r.bills.map((b, i) => `<div class="row"><div class="l">${esc(b.label)}<small>${b.src === 'fixa' ? 'todo mês' : 'da planilha'}</small></div><div class="r">${brl(b.amount)} ${b.id ? `<button class="chip" data-rf="${b.id}">✕</button>` : `<button class="chip" data-rb="${i}">✕</button>`}</div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
+  modal(`<h3>Contas do mês · ${mLong(m)}</h3><p class="mut">Gastos seus que não são cartão nem empréstimo.</p>
+    ${r.bills.map((b, i) => `<div class="row click" data-eb="${i}"><div class="l">${esc(b.label)}<small>${b.src === 'fixa' ? 'todo mês' : 'da planilha'} · toque para editar</small></div><div class="r">${b.amount ? brl(b.amount) : '<span class="pill bad">conferir</span>'} ✎</div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
     <label>Nova conta fixa</label><div class="grid2"><input id="fl" placeholder="Ex.: Faculdade"><input id="fv" inputmode="decimal" placeholder="Valor (vazio = lembrete)"></div>
     <label><input type="checkbox" id="frep" checked style="width:auto"> Repetir todo mês a partir de ${mLabel(m)}</label><button class="btn" id="ok">${ic('plus', 18)} Adicionar</button>`, () => {
-    $$('[data-rb]').forEach((b) => b.onclick = () => { const ref = r.bills[+b.dataset.rb].ref; S.budget = S.budget.filter((x) => x !== ref); persist(); billsModal(m, rerender); rerender(); });
-    $$('[data-rf]').forEach((b) => b.onclick = () => { S.fixed = S.fixed.filter((f) => f.id !== b.dataset.rf); persist(); billsModal(m, rerender); rerender(); });
+    $$('[data-eb]').forEach((el) => el.onclick = () => { const b = r.bills[+el.dataset.eb]; if (b.src === 'fixa') editItem('fixa', S.fixed.find((f) => f.id === b.id), m, () => billsModal(m, rerender)); else editItem('plan', b.ref, m, () => billsModal(m, rerender)); });
     $('#ok').onclick = () => {
       const l = $('#fl').value.trim(), v = num($('#fv').value) || 0; if (!l) return toast('Preencha o nome.');
       S.fixed.push({ id: uid(), label: l.toUpperCase(), amount: v, start: m, end: $('#frep').checked ? '' : m }); persist(); billsModal(m, rerender); rerender();
@@ -493,14 +521,16 @@ function openInvoice(b, m) {
 const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5));
 function myItems(m) {
   const r = myMonth(m), rows = [];
-  S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).forEach((b) => rows.push({ label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta' }));
-  S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).forEach((f) => rows.push({ label: f.label, amount: f.amount || 0, kind: f.amount ? 'conta' : 'alerta', fixed: true }));
+  S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).forEach((b) => rows.push({ label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta', ek: 'plan', ref: b }));
+  S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).forEach((f) => rows.push({ label: f.label, amount: f.amount || 0, kind: f.amount ? 'conta' : 'alerta', ek: 'fixa', ref: f }));
   const per = {}; S.tx.forEach((t) => { if (t.month === m && t.person === 'EU') per[t.bank] = (per[t.bank] || 0) + t.amount; });
   Object.entries(per).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
   r.contracts.forEach(([c, v]) => rows.push({ label: `${c.name}${c.n ? ` (${mDiff(c.start, m) + 1}/${c.n})` : ''}`, amount: v, kind: 'contrato', id: c.id }));
   return { r, rows };
 }
+let EDREF = [];
 function vMes() {
+  EDREF = [];
   const cm = curMonth();
   const ys = [...new Set([...years(), ...S.budget.map((b) => b.month.slice(0, 4)), cm.slice(0, 4)])].sort();
   const y = UI.mesY || cm.slice(0, 4);
@@ -510,8 +540,9 @@ function vMes() {
   const neg = all.filter((x) => x.r.sal && x.r.left < 0).length;
   const row = (it, m) => {
     if (it.kind === 'cartao') return `<div class="mi click" data-mic="${esc(it.bank)}|${m}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}<small>minha parte</small></span><b>${brl(it.amount)}</b></div>`;
-    if (it.kind === 'alerta') return `<div class="mi alert"><span class="ml">⚠ ${esc(it.label)}</span><b>conferir</b></div>`;
-    return `<div class="mi${it.kind === 'contrato' ? ' ct' : ''}"><span class="ml">${esc(it.label)}${it.kind === 'contrato' ? '<small>contrato</small>' : ''}</span><b>${brl(it.amount)}</b></div>`;
+    const ed = it.ek ? ` click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}` : '';
+    if (it.kind === 'alerta') return `<div class="mi alert${ed}"><span class="ml">⚠ ${esc(it.label)}</span><b>conferir</b></div>`;
+    return `<div class="mi${it.kind === 'contrato' ? ' ct' : ''}${ed}"><span class="ml">${esc(it.label)}${it.kind === 'contrato' ? '<small>contrato</small>' : ''}</span><b>${brl(it.amount)}</b></div>`;
   };
   $('#view').innerHTML = `
     <div class="mscroll">${ys.map((x) => `<button class="mchip ${x === y ? 'on' : ''}" data-my="${x}">${x}</button>`).join('')}</div>
@@ -525,7 +556,7 @@ function vMes() {
       ${rows.map((it) => row(it, m)).join('') || '<p class="mut" style="margin:8px 0">Nada lançado.</p>'}
       <div class="mcalc">
         <div class="mt"><span>Salário</span><b>${brl(r.sal)}</b></div>
-        ${r.inc.map((x) => `<div class="mt"><span>+ ${esc(x.label)}</span><b>${brl(x.amount)}</b></div>`).join('')}
+        ${r.inc.map((x) => `<div class="mt click" data-msal="${m}"><span>+ ${esc(x.label)}</span><b>${brl(x.amount)}</b></div>`).join('')}
         <div class="mt minus"><span>− Total de gastos</span><b>${brl(r.spent)}</b></div>
         <div class="mt res ${r.left < 0 ? 'neg' : 'pos'}"><span>= ${r.left < 0 ? 'Faltou' : 'Valor que sobrou'}</span><b>${brl(r.left)}</b></div>
       </div>
@@ -533,6 +564,7 @@ function vMes() {
     </div></div>`;
   const now = $('#mc-' + cm); if (now && y === cm.slice(0, 4)) setTimeout(() => now.scrollIntoView({ block: 'center' }), 50);
   $$('[data-my]').forEach((b) => b.onclick = () => { UI.mesY = b.dataset.my; render(); });
+  $$('[data-mie]').forEach((r) => r.onclick = () => { const [k, o, m] = EDREF[+r.dataset.mie]; editItem(k, o, m); });
   $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
   $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
   $$('[data-msal]').forEach((s) => s.onclick = () => { const m = s.dataset.msal; UI.mm = m; salModal(m, render); });
