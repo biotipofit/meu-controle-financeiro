@@ -117,7 +117,7 @@ const Vault = (() => {
     if (!rawKey) throw new Error('Desbloqueie primeiro.');
     const prfSalt = rnd(32);
     const cred = await navigator.credentials.create({ publicKey: {
-      challenge: rnd(32), rp: { name: 'Minhas Dívidas', id: location.hostname },
+      challenge: rnd(32), rp: { name: 'Meu Controle Financeiro', id: location.hostname },
       user: { id: rnd(16), name: 'dono', displayName: 'Dono do app' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },

@@ -1,6 +1,6 @@
 {
-  "name": "Minhas Dívidas",
-  "short_name": "Dívidas",
+  "name": "Meu Controle Financeiro",
+  "short_name": "Meu Financeiro",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

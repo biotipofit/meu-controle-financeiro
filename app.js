@@ -1,5 +1,5 @@
 'use strict';
-/* Minhas Dívidas — app pessoal, 100% local. */
+/* Meu Controle Financeiro — app pessoal, 100% local. */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -84,7 +84,7 @@ async function showLock() {
   $('#app').classList.add('hidden'); $('#modal').classList.add('hidden');
   const L = $('#lock'); L.classList.remove('hidden');
   if (!(await Vault.exists())) {
-    L.innerHTML = `<h1>🔐 Minhas Dívidas</h1><p>Primeiro acesso. Crie uma senha forte: ela criptografa todos os dados neste aparelho. Ninguém (nem eu) consegue recuperar se você esquecer, então guarde bem.</p>
+    L.innerHTML = `<h1>🔐 Meu Controle Financeiro</h1><p>Primeiro acesso. Crie uma senha forte: ela criptografa todos os dados neste aparelho. Ninguém (nem eu) consegue recuperar se você esquecer, então guarde bem.</p>
       <label>Nova senha (mín. 8 caracteres)</label><input id="p1" type="password" autocomplete="new-password">
       <label>Repita a senha</label><input id="p2" type="password" autocomplete="new-password">
       <button class="btn" id="mk">Criar cofre</button>`;
@@ -99,7 +99,7 @@ async function showLock() {
     return;
   }
   const bio = await Vault.bioEnabled();
-  L.innerHTML = `<h1>🔒 Minhas Dívidas</h1><p>Dados criptografados neste aparelho.</p>
+  L.innerHTML = `<h1>🔒 Meu Controle Financeiro</h1><p>Dados criptografados neste aparelho.</p>
     <label>Senha</label><input id="pw" type="password" autocomplete="current-password">
     <button class="btn" id="go">Entrar</button>
     ${bio ? '<button class="btn sec" id="bio">Entrar com biometria</button>' : ''}`;
@@ -494,7 +494,7 @@ async function vAjustes() {
       ${P.clientId ? '<button class="btn" id="psync">🔄 Sincronizar agora</button>' : ''}
       ${P.last ? `<p class="mut">Última sincronização: ${new Date(P.last).toLocaleString('pt-BR')}</p>` : ''}</div>
     <div class="card"><h2>Zona de perigo</h2><button class="btn danger" id="wipe">Apagar todos os dados deste aparelho</button></div>
-    <p class="mut" style="text-align:center">Minhas Dívidas · dados só neste aparelho · ${S.tx.length} compras</p>`;
+    <p class="mut" style="text-align:center">Meu Controle Financeiro · dados só neste aparelho · ${S.tx.length} compras</p>`;
   $('#imp').onclick = importFlow;
   $('#exp').onclick = () => modal(`<h3>Backup criptografado</h3><p class="mut">Escolha uma senha para o arquivo (pode ser a mesma do app). Guarde o arquivo onde quiser: sem a senha ele é ilegível.</p>
     <label>Senha do backup</label><input id="bp" type="password"><button class="btn" id="ok">Gerar arquivo</button>`, () => {
@@ -502,7 +502,7 @@ async function vAjustes() {
       const pw = $('#bp').value; if (pw.length < 6) return toast('Senha muito curta.');
       const txt = await Vault.sealFile({ kind: 'backup', data: S }, pw);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
-      a.download = `backup-dividas-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); closeModal();
+      a.download = `backup-financeiro-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); closeModal();
     };
   });
   const bb = $('#bio'); if (bb) bb.onclick = async () => {
