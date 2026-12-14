@@ -172,12 +172,31 @@ function onboarding(step) {
     $('#done').onclick = enterApp;
   }
 }
+// parcelas da planilha que continuam depois do último mês importado
+function extendPlanilha() {
+  const pl = S.tx.filter((t) => String(t.src || '').startsWith('planilha') && t.month);
+  if (!pl.length) return 0;
+  const maxM = pl.reduce((s, t) => (t.month > s ? t.month : s), '');
+  const have = new Set(S.tx.map((t) => `${t.bank}|${t.month}|${t.person}|${t.desc}`));
+  const last = {};
+  pl.forEach((t) => { const r = /^(.*)\((\d+)\/(\d+)\)\s*$/.exec(t.desc || ''); if (!r) return; const k = `${t.bank}|${r[1].trim()}|${t.person}|${r[3]}`, n = +r[2]; if (!last[k] || n > last[k].n) last[k] = { n, N: +r[3], base: r[1].trim(), t }; });
+  let added = 0;
+  Object.values(last).forEach(({ n, N, base, t }) => {
+    for (let i = n + 1; i <= N; i++) {
+      const m = addMonths(t.month, i - n); if (m <= maxM) continue;
+      const desc = `${base} (${i}/${N})`, key = `${t.bank}|${m}|${t.person}|${desc}`; if (have.has(key)) continue;
+      S.tx.push({ id: uid(), bank: t.bank, month: m, date: t.date, desc, person: t.person, amount: t.amount, src: 'planilha-proj' }); have.add(key); added++;
+    }
+  });
+  return added;
+}
 function migrate() {
   const d = emptyData();
   for (const k of Object.keys(d)) if (S[k] == null) S[k] = d[k];
   for (const b of d.banks) if (!S.banks.find((x) => x.name === b.name)) S.banks.push(b);
   S.tx.forEach((t) => { if (t.bank && !S.banks.find((x) => x.name === t.bank)) S.banks.push({ name: t.bank, due: 10, close: 3 }); });
   // empréstimos antigos viram contratos
+  if (!S.settings.projParc) { if (extendPlanilha()) persist(); S.settings.projParc = true; }
   if (S.loans.length) { S.loans.forEach((l) => S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] })); S.loans = []; }
 }
 function enterApp() { migrate(); $('#lock').classList.add('hidden'); $('#lock').innerHTML = ''; $('#app').classList.remove('hidden'); $('#tabbar').classList.remove('hidden'); resetIdle(); render(); }
@@ -859,7 +878,7 @@ async function importObj(obj, replace) {
   for (const l of obj.loans || []) if (!S.contracts.some((x) => x.name === l.name)) S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] });
   for (const [k, n] of Object.entries(obj.people || {})) if (!S.people[k]) S.people[k] = { name: n };
   for (const b of obj.banks || []) { const e = S.banks.find((x) => x.name === b.name); if (e) Object.assign(e, b); else S.banks.push(b); }
-  migrate();
+  extendPlanilha(); migrate();
 }
 function importFlow() {
   modal(`<h3>Importar arquivo</h3><p class="mut">Arquivo de histórico das planilhas ou backup do app.</p>
