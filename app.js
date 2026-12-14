@@ -275,11 +275,17 @@ const ctParcelIn = (c, m) => (c.n > 0 && c.start && m >= c.start && m <= addMont
 const CARD_LABELS = /^(NUBANK|INTER|MERCADO PAGO|MP|ITA[UÚ]|C&A|RENNER|RIACHUELO|BRADESCO)\b/i;
 const incomeOf = (m) => (S.income || []).filter((x) => x.start <= m && (!x.end || m <= x.end));
 function salaryOf(m) { return S.salaryM[m] != null ? S.salaryM[m] : S.salary[m.slice(0, 4)] || 0; }
+const myShare = (bank, m) => S.tx.reduce((s, t) => s + (t.month === m && t.person === 'EU' && t.bank === bank ? t.amount : 0), 0);
+const cardVal = (b) => (b.auto ? myShare(b.card, b.month) : b.amount || 0);
 function myMonth(m) {
   let card = 0, others = 0;
   const cardRows = S.budget.filter((b) => b.month === m && b.card);
   for (const t of S.tx) if (t.month === m) { if (t.person === 'EU') card += t.amount; else others += t.amount; }
-  if (cardRows.length) card = cardRows.reduce((s, b) => s + (b.amount || 0), 0);
+  if (cardRows.length) {
+    const listed = new Set(cardRows.map((b) => b.card));
+    card = cardRows.reduce((s, b) => s + cardVal(b), 0);
+    for (const t of S.tx) if (t.month === m && t.person === 'EU' && !listed.has(t.bank)) card += t.amount;
+  }
   const contracts = S.contracts.filter((c) => c.mine !== false).map((c) => [c, ctParcelIn(c, m)]).filter((x) => x[1] > 0);
   const ctTot = contracts.reduce((s, x) => s + x[1], 0);
   const bills = S.budget.filter((b) => b.month === m && !b.card && !CARD_LABELS.test(b.label)).map((b) => ({ label: b.label, amount: b.amount || 0, src: 'planilha', ref: b }))
@@ -319,10 +325,12 @@ function editItem(kind, o, m, back) {
   const isInc = kind === 'inc', rec = kind === 'plan' ? S.budget.some((b) => b !== o && b.label === o.label && b.month > m) : !(o.start === m && o.end === m);
   modal(`<h3>Editar ${isInc ? 'entrada' : 'conta'} · ${mLabel(m)}</h3>
     <label>Nome</label><input id="en" value="${esc(o.label)}">
-    <label>Valor</label><input id="ev" inputmode="decimal" value="${o.amount ? String(o.amount).replace('.', ',') : ''}" placeholder="${isInc ? '0,00' : 'vazio = lembrete'}">
+    ${o.card ? `<label>Valor do ${esc(o.card)}</label><div class="chips"><button class="chip ${o.auto ? 'on' : ''}" data-am="1">⟳ Automático: ${brl(myShare(o.card, m))}</button><button class="chip ${o.auto ? '' : 'on'}" data-am="0">Valor fixo</button></div><small class="mut">Automático = soma das suas compras na fatura de ${mLabel(m)}.</small>` : ''}
+    <label>Valor${o.card ? ' fixo' : ''}</label><input id="ev" inputmode="decimal" value="${o.amount ? String(o.amount).replace('.', ',') : ''}" placeholder="${isInc ? '0,00' : 'vazio = lembrete'}">
     ${rec ? `<label>Aplicar a mudança</label><div class="chips"><button class="chip on" data-sc="only">Só em ${mLabel(m)}</button><button class="chip" data-sc="fwd">De ${mLabel(m)} em diante</button></div>` : ''}
     <button class="btn" id="es">Salvar</button><button class="btn danger" id="ed">Excluir${rec ? '' : ''}</button>`, (root) => {
-    let scope = 'only';
+    let scope = 'only', autoM = !!o.auto;
+    $$('[data-am]', root).forEach((b) => b.onclick = () => { autoM = b.dataset.am === '1'; $$('[data-am]', root).forEach((x) => x.classList.toggle('on', x === b)); });
     $$('[data-sc]', root).forEach((b) => b.onclick = () => { scope = b.dataset.sc; $$('[data-sc]', root).forEach((x) => x.classList.toggle('on', x === b)); $('#ed').textContent = scope === 'fwd' ? `Excluir de ${mLabel(m)} em diante` : 'Excluir só neste mês'; });
     if (rec) $('#ed').textContent = 'Excluir só neste mês';
     const apply = (vals) => {
@@ -333,7 +341,7 @@ function editItem(kind, o, m, back) {
       } else splitRec(isInc ? S.income : S.fixed, o, m, scope, vals);
       persist(); closeModal(); if (back) back(); render(); toastUndo(vals ? 'Alterado.' : 'Excluído.', snap);
     };
-    $('#es').onclick = () => { const l = $('#en').value.trim().toUpperCase(), v = num($('#ev').value) || 0; if (!l) return toast('Preencha o nome.'); if (isInc && !v) return toast('Informe o valor.'); apply({ label: l, amount: v }); };
+    $('#es').onclick = () => { const l = $('#en').value.trim().toUpperCase(), v = num($('#ev').value) || 0; if (!l) return toast('Preencha o nome.'); if (o.card && autoM) $('#ev').value = ''; if (isInc && !v) return toast('Informe o valor.'); apply(o.card ? { label: l, amount: v, auto: autoM } : { label: l, amount: v }); };
     $('#ed').onclick = () => apply(null);
   });
 }
@@ -531,10 +539,11 @@ const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - 
 function myItems(m) {
   const r = myMonth(m), rows = [];
   const manualCards = S.budget.some((b) => b.month === m && b.card);
-  S.budget.filter((b) => b.month === m && (b.card || !CARD_LABELS.test(b.label))).forEach((b) => rows.push(b.card ? { label: b.label, amount: b.amount || 0, kind: 'cartao', bank: b.card, ek: 'plan', ref: b, manual: true } : { label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta', ek: 'plan', ref: b }));
+  S.budget.filter((b) => b.month === m && (b.card || !CARD_LABELS.test(b.label))).forEach((b) => rows.push(b.card ? { label: b.label, amount: cardVal(b), kind: 'cartao', bank: b.card, ek: 'plan', ref: b, manual: true, auto: !!b.auto } : { label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta', ek: 'plan', ref: b }));
   S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).forEach((f) => rows.push({ label: f.label, amount: f.amount || 0, kind: f.amount ? 'conta' : 'alerta', ek: 'fixa', ref: f }));
   const per = {}; S.tx.forEach((t) => { if (t.month === m && t.person === 'EU') per[t.bank] = (per[t.bank] || 0) + t.amount; });
-  if (!manualCards) Object.entries(per).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
+  const listedB = new Set(S.budget.filter((b) => b.month === m && b.card).map((b) => b.card));
+  Object.entries(per).filter(([b]) => !manualCards || !listedB.has(b)).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
   r.contracts.forEach(([c, v]) => rows.push({ label: `${c.name}${c.n ? ` (${mDiff(c.start, m) + 1}/${c.n})` : ''}`, amount: v, kind: 'contrato', id: c.id }));
   return { r, rows };
 }
@@ -568,7 +577,7 @@ function vMes() {
   const yearSpent = all.reduce((s, x) => s + x.r.spent, 0), yearLeft = all.reduce((s, x) => s + x.r.left, 0);
   const neg = all.filter((x) => x.r.sal && x.r.left < 0).length;
   const row = (it, m) => {
-    if (it.kind === 'cartao' && it.manual) return `<div class="mi click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}</span><b>${brl(it.amount)}</b></div>`;
+    if (it.kind === 'cartao' && it.manual) return `<div class="mi click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}<small>${it.auto ? '⟳ automático (pelas compras)' : 'valor fixo'}</small></span><b>${brl(it.amount)}</b></div>`;
     if (it.kind === 'cartao') return `<div class="mi click" data-mic="${esc(it.bank)}|${m}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}<small>minha parte</small></span><b>${brl(it.amount)}</b></div>`;
     const ed = it.ek ? ` click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}` : '';
     if (it.kind === 'alerta') return `<div class="mi alert${ed}"><span class="ml">⚠ ${esc(it.label)}</span><b>conferir</b></div>`;
@@ -581,6 +590,7 @@ function vMes() {
       <div class="grid2"><div class="stat"><small>Gastos no ano</small><b>${money(yearSpent)}</b></div><div class="stat"><small>Sobrou no ano</small><b class="${yearLeft < 0 ? 'bad' : 'ok'}">${money(yearLeft)}</b></div></div>
       <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num item para editar ou excluir.</small>
       <button class="btn sm" id="mpdf" style="margin-top:10px">${ic('doc', 16)} Gerar PDF</button>
+      ${S.budget.some((b) => b.card && b.month.startsWith(y)) ? `<button class="btn sm sec" id="mauto" style="margin-top:8px">${S.budget.some((b) => b.card && b.month.startsWith(y) && !b.auto) ? `⟳ Bancos de ${y} pelas compras (valor atualizado)` : `Voltar bancos de ${y} aos valores da planilha`}</button>` : ''}
       <button class="btn sm sec" id="mdup" style="margin-top:8px">🔎 Procurar duplicados</button>
       <button class="btn sm sec" id="mimp" style="margin-top:8px">${ic('download', 16)} Importar arquivo do Meu mês</button>
       <button class="btn sm sec" id="mrest" style="margin-top:8px">${ic('download', 16)} Restaurar contas da planilha de ${y}</button></div>
@@ -602,6 +612,13 @@ function vMes() {
   $('#mrest').onclick = () => restoreYear(y);
   $('#mdup').onclick = dupModal;
   $('#mpdf').onclick = () => pdfMesModal(y);
+  if ($('#mauto')) $('#mauto').onclick = () => {
+    const rows = S.budget.filter((b) => b.card && b.month.startsWith(y));
+    if (!rows.length) return toast('Os bancos de ' + y + ' já são automáticos.');
+    const snap = JSON.stringify({ budget: S.budget, fixed: S.fixed, income: S.income });
+    const on = rows.some((b) => !b.auto); rows.forEach((b) => { b.auto = on; });
+    persist(); render(); toastUndo(on ? `Bancos de ${y} agora pelas compras.` : `Bancos de ${y} voltaram aos valores fixos.`, snap);
+  };
   $('#mimp').onclick = importFlow;
   $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
   $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
