@@ -580,14 +580,15 @@ function vMes() {
     <div class="card"><h2>${ic('wallet', 16)} Minhas dívidas ${y}</h2>
       <div class="grid2"><div class="stat"><small>Gastos no ano</small><b>${money(yearSpent)}</b></div><div class="stat"><small>Sobrou no ano</small><b class="${yearLeft < 0 ? 'bad' : 'ok'}">${money(yearLeft)}</b></div></div>
       <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num item para editar ou excluir.</small>
-      <button class="btn sm sec" id="mdup" style="margin-top:10px">🔎 Procurar duplicados</button>
+      <button class="btn sm" id="mpdf" style="margin-top:10px">${ic('doc', 16)} Gerar PDF</button>
+      <button class="btn sm sec" id="mdup" style="margin-top:8px">🔎 Procurar duplicados</button>
       <button class="btn sm sec" id="mimp" style="margin-top:8px">${ic('download', 16)} Importar arquivo do Meu mês</button>
       <button class="btn sm sec" id="mrest" style="margin-top:8px">${ic('download', 16)} Restaurar contas da planilha de ${y}</button></div>
     <div class="mgrid">
     ${all.map(({ m, r, rows }) => `<div class="card mcard ${m === cm ? 'now' : ''}" id="mc-${m}">
       <div class="mh"><b>${esc(MESES[+m.slice(5) - 1])}</b><span class="click" data-msal="${m}">Salário ${brl(r.sal)} ✎</span></div>
       ${rows.map((it) => row(it, m)).join('') || '<p class="mut" style="margin:8px 0">Nada lançado.</p>'}
-      <div class="mcalc">
+      <div class="mcalc ${r.left < 0 ? 'bad' : 'good'}">
         <div class="mt"><span>Salário</span><b>${brl(r.sal)}</b></div>
         ${r.inc.map((x) => `<div class="mt click" data-msal="${m}"><span>+ ${esc(x.label)}</span><b>${brl(x.amount)}</b></div>`).join('')}
         <div class="mt minus"><span>− Total de gastos</span><b>${brl(r.spent)}</b></div>
@@ -600,6 +601,7 @@ function vMes() {
   $$('[data-mie]').forEach((r) => r.onclick = () => { const [k, o, m] = EDREF[+r.dataset.mie]; editItem(k, o, m); });
   $('#mrest').onclick = () => restoreYear(y);
   $('#mdup').onclick = dupModal;
+  $('#mpdf').onclick = () => pdfMesModal(y);
   $('#mimp').onclick = importFlow;
   $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
   $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
@@ -696,6 +698,48 @@ function pdfPerson(p, y, mo) {
   printHTML(html, `Extrato-${slug(pName(p))}-${y || 'tudo'}${mo ? '-' + mo : ''}`);
 }
 const pct2 = (v, t) => (t ? (v / t * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '0%');
+function pdfMes(y, mo) {
+  const months = (mo ? [mo] : Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))).map((x) => `${y}-${x}`);
+  const all = months.map((m) => ({ m, ...myItems(m) }));
+  const gain = all.reduce((s, x) => s + x.r.gain, 0), spent = all.reduce((s, x) => s + x.r.spent, 0), left = gain - spent;
+  const neg = all.filter((x) => x.r.left < 0).length;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const now = new Date(), gen = `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  const row = (it) => {
+    if (it.kind === 'cartao') return `<tr class="cc" style="--c:${bankColor(it.bank)}"><td>${esc(it.label)}</td><td class="n">${brl(it.amount)}</td></tr>`;
+    if (it.kind === 'alerta') return `<tr class="al"><td>⚠ ${esc(it.label)}</td><td class="n">conferir</td></tr>`;
+    return `<tr><td>${esc(it.label)}</td><td class="n">${brl(it.amount)}</td></tr>`;
+  };
+  const block = ({ m, r, rows }) => `<div class="mb">
+    <div class="mbh">${esc(MESES[+m.slice(5) - 1].toUpperCase())}</div>
+    <table class="mbt"><tbody>${rows.map(row).join('')}</tbody></table>
+    <div class="mbc"><div><span>Salário</span><b>${brl(r.sal)}</b></div>${r.inc.map((x) => `<div><span>+ ${esc(x.label)}</span><b>${brl(x.amount)}</b></div>`).join('')}
+      <div><span>− Total de gastos</span><b class="rd">${brl(r.spent)}</b></div>
+      <div class="res ${r.left < 0 ? 'bad' : 'good'}"><span>${r.left < 0 ? 'Faltou' : 'Sobrou'}</span><b>${brl(r.left)}</b></div></div></div>`;
+  const html = `
+  <header class="rh"><div class="rb"><img src="icon-192.png" alt=""><div><div class="rk">Meu Controle Financeiro</div><h1>Minhas Dívidas</h1></div></div>
+    <div class="rp"><div class="rk">Período</div><b>${mo ? esc(cap(mLong(months[0]))) : 'Ano de ' + y}</b><small>Salário × contas do mês</small></div></header>
+  <div class="kp">
+    <div><span>Entradas</span><b>${brl(gain)}</b><small>salário + outras entradas</small></div>
+    <div><span>Total de gastos</span><b>${brl(spent)}</b><small>${pct2(spent, gain)} das entradas</small></div>
+    <div><span>${left < 0 ? 'Faltou' : 'Sobrou'} no período</span><b style="color:${left < 0 ? '#d61f3d' : '#15803d'}">${brl(left)}</b><small>${months.length} mês(es)</small></div>
+    <div><span>Meses no vermelho</span><b style="color:${neg ? '#d61f3d' : '#15803d'}">${neg}</b><small>de ${months.length}</small></div>
+  </div>
+  ${mo ? '' : `<h2><i>1</i>Resumo do ano</h2>
+  <table class="t mx"><thead><tr><th>Mês</th><th class="n">Entradas</th><th class="n">Gastos</th><th class="n tot">Sobrou / faltou</th></tr></thead><tbody>
+  ${all.map(({ m, r }) => `<tr><td><b>${esc(cap(MESES[+m.slice(5) - 1]))}</b></td><td class="n">${brl(r.gain)}</td><td class="n">${brl(r.spent)}</td><td class="n tot"><b style="color:${r.left < 0 ? '#d61f3d' : '#15803d'}">${brl(r.left)}</b></td></tr>`).join('')}
+  </tbody><tfoot><tr><td>Total</td><td class="n">${brl(gain)}</td><td class="n">${brl(spent)}</td><td class="n tot">${brl(left)}</td></tr></tfoot></table>
+  <h2 class="brk"><i>2</i>Mês a mês</h2>`}
+  <div class="mg ${mo ? 'one' : ''}">${all.map(block).join('')}</div>
+  <footer class="rf">Gerado em ${gen} · Relatório gerado no próprio aparelho, sem envio de dados.</footer>`;
+  printHTML(html, `Minhas-Dividas-${y}${mo ? '-' + mo : ''}`);
+}
+function pdfMesModal(y) {
+  modal(`<h2 style="margin-top:4px">${ic('doc', 20)} PDF do Meu mês</h2>
+    <label>O que gerar</label><select id="pmm"><option value="">Ano inteiro de ${y}</option>${MESES.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">Só ${n} de ${y}</option>`).join('')}</select>
+    <p class="mut" style="font-size:13px">Vai abrir a tela de impressão. Escolha <b>“Salvar como PDF”</b>. Tudo é feito no seu aparelho.</p>
+    <button class="btn" id="pgo">Gerar PDF</button>`, () => { $('#pgo').onclick = () => { const v = $('#pmm').value; closeModal(); pdfMes(y, v); }; });
+}
 function pdfModal(m) {
   const ms = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[1]))].sort().reverse();
   const bks = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[0]))].sort();
