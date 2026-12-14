@@ -171,7 +171,7 @@ html,body,.top,.card,.mchip,.btn,.tabs .ti{transition:background .35s,border-col
 #print{display:none}
 @media print{
   @page{size:A4;margin:14mm 13mm 16mm;
-    @bottom-left{content:"Meu Controle Financeiro · Relatório de Faturas";font:8pt Arial,sans-serif;color:#8a94a6}
+    @bottom-left{content:"Meu Controle Financeiro";font:8pt Arial,sans-serif;color:#8a94a6}
     @bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#8a94a6}}
   html:has(body.printing),body.printing{background:#fff!important;color:#1b2333!important;padding:0!important;min-height:0!important}
   body.printing>*:not(#print){display:none!important}

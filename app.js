@@ -516,23 +516,63 @@ function pdfReport(m, bankF, detail) {
       ${d.items.map((t) => `<tr><td>${dmy(t.date)}</td><td>${esc(t.desc)}</td><td>${esc(pName(t.person))}</td><td class="n">${brl(t.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
   </section>`).join('')}
   <footer class="rf">Gerado em ${gen} · Relatório gerado no próprio aparelho, sem envio de dados.</footer>`;
+  printHTML(html, `Relatorio-Faturas-${m}${bankF ? '-' + slug(bankF) : ''}`);
+}
+function printHTML(html, name) {
   const el = $('#print'); el.innerHTML = html;
-  const title = document.title; document.title = `Relatorio-Faturas-${m}${bankF ? '-' + slug(bankF) : ''}`;
+  const title = document.title; document.title = name;
   document.body.classList.add('printing');
   const done = () => { document.body.classList.remove('printing'); el.innerHTML = ''; document.title = title; window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 400);
 }
+function pdfPerson(p, y, mo) {
+  const items = S.tx.filter((t) => t.person === p && (!y || t.month.startsWith(y)) && (!mo || t.month.slice(5) === mo))
+    .sort((a, b) => a.month.localeCompare(b.month) || a.bank.localeCompare(b.bank) || (a.date || '').localeCompare(b.date || ''));
+  const ms = [...new Set(items.map((t) => t.month))], bks = [...new Set(items.map((t) => t.bank))].sort();
+  const cell = {}; items.forEach((t) => { const k = t.month + '|' + t.bank; cell[k] = (cell[k] || 0) + t.amount; });
+  const mTot = (m) => items.filter((t) => t.month === m).reduce((s, t) => s + t.amount, 0);
+  const bTot = (b) => items.filter((t) => t.bank === b).reduce((s, t) => s + t.amount, 0);
+  const tot = items.reduce((s, t) => s + t.amount, 0), ok = ms.filter((m) => settled(p, m)).reduce((s, m) => s + mTot(m), 0);
+  const per = mo ? `${MESES[+mo - 1]} de ${y || 'todos os anos'}` : y ? `Ano de ${y}` : 'Todo o histórico';
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const logo = (b, s = 22) => `<span class="rl" style="width:${s}px;height:${s}px;background:${bankColor(b)}">${esc(initials(b))}<img class="blogo" src="logos/${slug(b)}.png" alt=""></span>`;
+  const st = (m) => `<span class="st ${settled(p, m) ? 'ok' : 'op'}">${settled(p, m) ? 'Acertado' : 'Pendente'}</span>`;
+  const now = new Date(), gen = `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  const html = `
+  <header class="rh"><div class="rb"><img src="icon-192.png" alt=""><div><div class="rk">Meu Controle Financeiro · Extrato individual</div><h1>${esc(pName(p))}</h1></div></div>
+    <div class="rp"><div class="rk">Período</div><b>${esc(cap(per))}</b><small>Compras feitas nos meus cartões</small></div></header>
+  <div class="kp">
+    <div><span>Total no período</span><b>${brl(tot)}</b><small>${ms.length} fatura(s)/mês</small></div>
+    <div><span>Falta acertar</span><b>${brl(tot - ok)}</b><small>${ms.filter((m) => !settled(p, m)).length} mês(es) pendente(s)</small></div>
+    <div><span>Já acertado</span><b>${brl(ok)}</b><small>${pct2(ok, tot)} do total</small></div>
+    <div><span>Lançamentos</span><b>${items.length}</b><small>em ${bks.length} cartão(ões)</small></div>
+  </div>
+  <h2><i>1</i>Resumo por mês e cartão</h2>
+  <table class="t mx"><thead><tr><th>Fatura</th>${bks.map((b) => `<th class="n">${esc(b)}</th>`).join('')}<th class="n tot">Total</th><th>Situação</th></tr></thead><tbody>
+  ${ms.map((m) => `<tr><td><b>${esc(cap(mLong(m)))}</b></td>${bks.map((b) => `<td class="n ${cell[m + '|' + b] ? '' : 'z'}">${cell[m + '|' + b] ? brl(cell[m + '|' + b]) : '—'}</td>`).join('')}<td class="n tot"><b>${brl(mTot(m))}</b></td><td>${st(m)}</td></tr>`).join('')}
+  </tbody><tfoot><tr><td>Total</td>${bks.map((b) => `<td class="n">${brl(bTot(b))}</td>`).join('')}<td class="n tot">${brl(tot)}</td><td></td></tr></tfoot></table>
+  <h2><i>2</i>Compras e parcelas</h2>
+  ${ms.map((m) => `<section class="bc" style="--c:#27357a">
+    <div class="bh"><div class="bt"><b>${esc(cap(mLong(m)))}</b><small>${items.filter((t) => t.month === m).length} lançamento(s)</small></div><div class="bv">${st(m)}<b>${brl(mTot(m))}</b></div></div>
+    <table class="t it"><thead><tr><th>Cartão</th><th>Data da compra</th><th>Descrição</th><th class="n">Valor</th></tr></thead><tbody>
+    ${items.filter((t) => t.month === m).map((t) => `<tr><td><div class="bn">${logo(t.bank, 18)}${esc(t.bank)}</div></td><td>${dmy(t.date)}</td><td>${esc(t.desc)}</td><td class="n">${brl(t.amount)}</td></tr>`).join('')}
+    </tbody></table></section>`).join('') || '<p>Nenhuma compra neste período.</p>'}
+  <footer class="rf">Gerado em ${gen} · Relatório gerado no próprio aparelho, sem envio de dados.</footer>`;
+  printHTML(html, `Extrato-${slug(pName(p))}-${y || 'tudo'}${mo ? '-' + mo : ''}`);
+}
+const pct2 = (v, t) => (t ? (v / t * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '0%');
 function pdfModal(m) {
   const ms = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[1]))].sort().reverse();
   const bks = [...new Set(Object.keys(invoices()).map((k) => k.split('|')[0]))].sort();
   modal(`<h2 style="margin-top:4px">${ic('doc', 20)} Gerar PDF das faturas</h2>
     <label>Mês da fatura</label><select id="pm">${ms.map((x) => `<option value="${x}" ${x === m ? 'selected' : ''}>${esc(mLong(x))}</option>`).join('')}</select>
     <label>Cartão</label><select id="pb"><option value="">Todos os cartões</option>${bks.map((b) => `<option ${b === UI.fBank ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+    <label>Pessoa</label><select id="pp"><option value="">Todas as pessoas (relatório das faturas)</option>${allPeople().map((k) => `<option value="${esc(k)}">${esc(pName(k))} (extrato só dela)</option>`).join('')}</select>
     <label><input type="checkbox" id="pd" style="width:auto"> Incluir a lista de compras de cada fatura</label>
     <p class="mut" style="font-size:13px">Vai abrir a tela de impressão. Escolha <b>“Salvar como PDF”</b> como impressora. Tudo é feito no seu aparelho, nada é enviado para fora.</p>
     <button class="btn" id="go">Gerar PDF</button>`, () => {
-    $('#go').onclick = () => { const mm = $('#pm').value, bb = $('#pb').value, dd = $('#pd').checked; closeModal(); pdfReport(mm, bb, dd); };
+    $('#go').onclick = () => { const mm = $('#pm').value, bb = $('#pb').value, dd = $('#pd').checked, pp = $('#pp').value; closeModal(); if (pp) pdfPerson(pp, mm.slice(0, 4), mm.slice(5)); else pdfReport(mm, bb, dd); };
   });
 }
 
@@ -592,7 +632,8 @@ function vQuem(seg) {
     <div class="stagger">
     <div class="card"><div class="row" style="border:0"><span class="ico" style="background:${pColor(p)};width:48px;height:48px">${esc(initials(pName(p)))}</span><div class="l"><b style="font-size:18px">${esc(pName(p))}</b><small>${UI.pMonth ? MESES[+UI.pMonth - 1] + ' de ' : ''}${UI.pYear || 'todos os anos'}</small></div><button class="ibtn" id="editP">${ic('gear', 18)}</button></div>
       <div class="grid2"><div class="stat"><small>Total no período</small><b>${money(tot)}</b></div><div class="stat"><small>Falta acertar</small><b class="warn">${money(tot - ok)}</b></div></div>
-      <button class="btn" id="share">${ic('share', 18)} Enviar resumo para ${esc(pName(p))}</button></div>
+      <button class="btn" id="share">${ic('share', 18)} Enviar resumo para ${esc(pName(p))}</button>
+      <button class="btn sec" id="ppdf" style="margin-top:8px">${ic('doc', 18)} Gerar PDF de ${esc(pName(p))}</button></div>
     ${ms.map((m) => { const r = data[m], st = settled(p, m); return `<div class="card"><div class="row"><div class="l"><b>${mLong(m)}</b></div><div class="r"><button class="chip ${st ? 'paid' : ''}" data-set="${m}">${st ? '✓ acertado' : 'marcar acertado'}</button></div></div>
       ${Object.entries(r.banks).sort().map(([b, v]) => `<div class="row click" data-pb="${esc(b)}|${m}">${bIco(b, ';width:32px;height:32px;font-size:11px')}<div class="l">${esc(b)}</div><div class="r">${brl(v)} ${ic('chevron', 14)}</div></div>`).join('')}
       <div class="row"><div class="l"><b>Total do mês</b></div><div class="r"><b>${brl(r.total)}</b></div></div></div>`; }).join('') || emptyBox('🙌', 'Nada neste período.')}</div>`;
@@ -600,6 +641,7 @@ function vQuem(seg) {
   $$('[data-pp]').forEach((b) => b.onclick = () => { UI.person = b.dataset.pp; render(); });
   $('#newP').onclick = () => editPerson(null);
   $('#editP').onclick = () => editPerson(p);
+  $('#ppdf').onclick = () => pdfPerson(p, UI.pYear, UI.pMonth);
   $('#py').onchange = (e) => { UI.pYear = e.target.value; render(); };
   $('#pm').onchange = (e) => { UI.pMonth = e.target.value; render(); };
   $$('[data-set]').forEach((b) => b.onclick = () => { const m = b.dataset.set; S.settle[setKey(p, m)] = !settled(p, m); persist(); render(); });
