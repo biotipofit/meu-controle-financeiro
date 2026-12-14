@@ -203,6 +203,7 @@ function migrate() {
   for (const b of d.banks) if (!S.banks.find((x) => x.name === b.name)) S.banks.push(b);
   S.tx.forEach((t) => { if (t.bank && !S.banks.find((x) => x.name === t.bank)) S.banks.push({ name: t.bank, due: 10, close: 3 }); });
   // empréstimos antigos viram contratos
+  if (dedupeBills()) persist();
   if (!S.settings.projParc) { if (extendPlanilha()) persist(); S.settings.projParc = true; }
   if (S.loans.length) { S.loans.forEach((l) => S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] })); S.loans = []; }
 }
@@ -276,10 +277,12 @@ const incomeOf = (m) => (S.income || []).filter((x) => x.start <= m && (!x.end |
 function salaryOf(m) { return S.salaryM[m] != null ? S.salaryM[m] : S.salary[m.slice(0, 4)] || 0; }
 function myMonth(m) {
   let card = 0, others = 0;
+  const cardRows = S.budget.filter((b) => b.month === m && b.card);
   for (const t of S.tx) if (t.month === m) { if (t.person === 'EU') card += t.amount; else others += t.amount; }
+  if (cardRows.length) card = cardRows.reduce((s, b) => s + (b.amount || 0), 0);
   const contracts = S.contracts.filter((c) => c.mine !== false).map((c) => [c, ctParcelIn(c, m)]).filter((x) => x[1] > 0);
   const ctTot = contracts.reduce((s, x) => s + x[1], 0);
-  const bills = S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).map((b) => ({ label: b.label, amount: b.amount || 0, src: 'planilha', ref: b }))
+  const bills = S.budget.filter((b) => b.month === m && !b.card && !CARD_LABELS.test(b.label)).map((b) => ({ label: b.label, amount: b.amount || 0, src: 'planilha', ref: b }))
     .concat(S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).map((f) => ({ label: f.label, amount: f.amount, src: 'fixa', id: f.id })));
   const billsTot = bills.reduce((s, b) => s + b.amount, 0);
   const inc = incomeOf(m), incTot = inc.reduce((s, x) => s + x.amount, 0);
@@ -527,10 +530,11 @@ function openInvoice(b, m) {
 const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5));
 function myItems(m) {
   const r = myMonth(m), rows = [];
-  S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).forEach((b) => rows.push({ label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta', ek: 'plan', ref: b }));
+  const manualCards = S.budget.some((b) => b.month === m && b.card);
+  S.budget.filter((b) => b.month === m && (b.card || !CARD_LABELS.test(b.label))).forEach((b) => rows.push(b.card ? { label: b.label, amount: b.amount || 0, kind: 'cartao', bank: b.card, ek: 'plan', ref: b, manual: true } : { label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta', ek: 'plan', ref: b }));
   S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).forEach((f) => rows.push({ label: f.label, amount: f.amount || 0, kind: f.amount ? 'conta' : 'alerta', ek: 'fixa', ref: f }));
   const per = {}; S.tx.forEach((t) => { if (t.month === m && t.person === 'EU') per[t.bank] = (per[t.bank] || 0) + t.amount; });
-  Object.entries(per).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
+  if (!manualCards) Object.entries(per).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
   r.contracts.forEach(([c, v]) => rows.push({ label: `${c.name}${c.n ? ` (${mDiff(c.start, m) + 1}/${c.n})` : ''}`, amount: v, kind: 'contrato', id: c.id }));
   return { r, rows };
 }
@@ -546,7 +550,7 @@ function restoreYear(y) {
         if (obj.kind !== 'planilhas') throw new Error('Use o arquivo importar-historico.');
         const snap = JSON.stringify({ budget: S.budget, fixed: S.fixed, income: S.income, salary: S.salary });
         const items = (obj.budget || []).filter((b) => b.month.startsWith(y));
-        S.budget = S.budget.filter((b) => !b.month.startsWith(y)).concat(items.map((b) => ({ ...b })));
+        S.budget = S.budget.filter((b) => !b.month.startsWith(y)).concat(items.map((b) => ({ ...b }))); dedupeBills();
         if (obj.salary && obj.salary[y] != null) S.salary[y] = obj.salary[y];
         persist(); closeModal(); render(); toastUndo(`${items.length} contas de ${y} restauradas.`, snap);
       } catch (e) { toast(e.message); $('#rgo').disabled = false; }
@@ -564,6 +568,7 @@ function vMes() {
   const yearSpent = all.reduce((s, x) => s + x.r.spent, 0), yearLeft = all.reduce((s, x) => s + x.r.left, 0);
   const neg = all.filter((x) => x.r.sal && x.r.left < 0).length;
   const row = (it, m) => {
+    if (it.kind === 'cartao' && it.manual) return `<div class="mi click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}</span><b>${brl(it.amount)}</b></div>`;
     if (it.kind === 'cartao') return `<div class="mi click" data-mic="${esc(it.bank)}|${m}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}<small>minha parte</small></span><b>${brl(it.amount)}</b></div>`;
     const ed = it.ek ? ` click" data-mie="${EDREF.push([it.ek, it.ref, m]) - 1}` : '';
     if (it.kind === 'alerta') return `<div class="mi alert${ed}"><span class="ml">⚠ ${esc(it.label)}</span><b>conferir</b></div>`;
@@ -575,7 +580,9 @@ function vMes() {
     <div class="card"><h2>${ic('wallet', 16)} Minhas dívidas ${y}</h2>
       <div class="grid2"><div class="stat"><small>Gastos no ano</small><b>${money(yearSpent)}</b></div><div class="stat"><small>Sobrou no ano</small><b class="${yearLeft < 0 ? 'bad' : 'ok'}">${money(yearLeft)}</b></div></div>
       <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num item para editar ou excluir.</small>
-      <button class="btn sm sec" id="mrest" style="margin-top:10px">${ic('download', 16)} Restaurar contas da planilha de ${y}</button></div>
+      <button class="btn sm sec" id="mdup" style="margin-top:10px">🔎 Procurar duplicados</button>
+      <button class="btn sm sec" id="mimp" style="margin-top:8px">${ic('download', 16)} Importar arquivo do Meu mês</button>
+      <button class="btn sm sec" id="mrest" style="margin-top:8px">${ic('download', 16)} Restaurar contas da planilha de ${y}</button></div>
     <div class="mgrid">
     ${all.map(({ m, r, rows }) => `<div class="card mcard ${m === cm ? 'now' : ''}" id="mc-${m}">
       <div class="mh"><b>${esc(MESES[+m.slice(5) - 1])}</b><span class="click" data-msal="${m}">Salário ${brl(r.sal)} ✎</span></div>
@@ -592,6 +599,8 @@ function vMes() {
   $$('[data-my]').forEach((b) => b.onclick = () => { UI.mesY = b.dataset.my; render(); });
   $$('[data-mie]').forEach((r) => r.onclick = () => { const [k, o, m] = EDREF[+r.dataset.mie]; editItem(k, o, m); });
   $('#mrest').onclick = () => restoreYear(y);
+  $('#mdup').onclick = dupModal;
+  $('#mimp').onclick = importFlow;
   $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
   $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
   $$('[data-msal]').forEach((s) => s.onclick = () => { const m = s.dataset.msal; UI.mm = m; salModal(m, render); });
@@ -989,7 +998,7 @@ async function vAjustes() {
       <small class="mut">O cadeado lá em cima sempre bloqueia na hora.</small>
       <label>Bloquear com o app aberto e parado há</label><select id="lk">${[1, 2, 3, 5, 10, 30].map((n) => opt(n, n + ' min', S.settings.lockMin)).join('')}</select>
       <button class="btn sec" id="cpw">Trocar senha</button></div>
-    <div class="card"><h2>Importar e backup</h2><button class="btn" id="imp">${ic('download', 18)} Importar arquivo</button><button class="btn sec" id="exp">💾 Backup criptografado</button></div>
+    <div class="card"><h2>Importar e backup</h2><button class="btn" id="imp">${ic('download', 18)} Importar arquivo</button><button class="btn sec" id="exp">💾 Backup criptografado</button><button class="btn sec" id="dups">🔎 Procurar duplicados</button></div>
     <div class="card"><h2>Open Finance (Meu Pluggy) · somente leitura</h2>
       <p class="mut">Grátis para uso pessoal. Nenhuma senha de banco fica no app; aqui ficam só as chaves de leitura, criptografadas.</p>
       <label>Client ID</label><input id="pc" value="${esc(PL.clientId)}" autocomplete="off"><label>Client Secret</label><input id="ps" type="password" value="${esc(PL.secret)}" autocomplete="off">
@@ -1000,6 +1009,7 @@ async function vAjustes() {
     <p class="mut" style="text-align:center">Meu Controle Financeiro · dados só neste aparelho · ${S.tx.length} lançamentos</p></div>`;
   $$('[data-pp]').forEach((r) => r.onclick = () => editPerson(r.dataset.pp)); $('#addP').onclick = () => editPerson(null);
   $('#imp').onclick = importFlow;
+  $('#dups').onclick = dupModal;
   $('#exp').onclick = () => modal(`<h3>Backup criptografado</h3><p class="mut">Escolha uma senha para o arquivo. Sem ela o arquivo é ilegível.</p><label>Senha do backup</label><input id="bp" type="password"><button class="btn" id="ok">Gerar arquivo</button>`, () => {
     $('#ok').onclick = async () => {
       const pw = $('#bp').value; if (pw.length < 8) return toast('Use pelo menos 8 caracteres.');
@@ -1038,13 +1048,67 @@ async function vAjustes() {
   $('#wipe').onclick = async () => { if (!confirm('Isso apaga TODOS os dados deste aparelho. Fez backup?')) return; if (prompt('Digite APAGAR para confirmar') !== 'APAGAR') return; await Vault.wipe(); S = null; showLock(); };
 }
 
+// ---------- duplicados ----------
+// Contas/entradas: duplicado nunca é legítimo, então limpa sozinho ao abrir.
+function dedupeBills() {
+  let n = 0;
+  const seen = new Set();
+  S.budget = S.budget.filter((b) => { const k = b.month + '|' + String(b.label).trim().toUpperCase(); if (seen.has(k)) { n++; return false; } seen.add(k); return true; });
+  // conta da planilha que você recriou à mão no mesmo mês: fica só a sua
+  S.budget = S.budget.filter((b) => { const L = String(b.label).trim().toUpperCase(); const dup = S.fixed.some((f) => String(f.label).trim().toUpperCase() === L && f.start <= b.month && (!f.end || b.month <= f.end)); if (dup) n++; return !dup; });
+  for (const key of ['fixed', 'income']) {
+    const s2 = new Set();
+    S[key] = (S[key] || []).filter((f) => { const k = [String(f.label).trim().toUpperCase(), f.amount, f.start, f.end || ''].join('|'); if (s2.has(k)) { n++; return false; } s2.add(k); return true; });
+  }
+  return n;
+}
+// Compras idênticas (mesmo cartão, mês, data, descrição, pessoa e valor) lançadas à mão ou importadas duas vezes
+function txDupGroups() {
+  const g = {};
+  S.tx.forEach((t) => { const k = [t.bank, t.month, t.date || '', t.desc, t.person || '', t.amount, String(t.src || '').startsWith('planilha') ? 'P' : 'M'].join('|'); (g[k] = g[k] || []).push(t); });
+  return Object.values(g).filter((x) => x.length > 1);
+}
+function dupModal() {
+  const nb = dedupeBills(); if (nb) persist();
+  const groups = txDupGroups(), extra = groups.reduce((s, x) => s + x.length - 1, 0);
+  modal(`<h3>Procurar duplicados</h3>
+    <p>${nb ? `✓ ${nb} conta(s) repetida(s) em "Meu mês" foram removidas.` : '✓ Nenhuma conta repetida em "Meu mês".'}</p>
+    ${extra ? `<p><b>${extra} compra(s) de cartão aparecem repetidas</b> (mesmo cartão, data, descrição, pessoa e valor). Algumas podem ser compras de verdade feitas 2 vezes; confira antes:</p>
+      <div style="max-height:38vh;overflow:auto">${groups.map((x) => `<div class="row"><div class="l">${esc(x[0].desc)}<small>${esc(x[0].bank)} · fatura ${mLabel(x[0].month)} · ${esc(pName(x[0].person))}</small></div><div class="r">${x.length}× ${brl(x[0].amount)}</div></div>`).join('')}</div>
+      <button class="btn danger" id="dgo">Deixar só 1 de cada</button>` : '<p>✓ Nenhuma compra repetida.</p>'}`, () => {
+    const b = $('#dgo'); if (b) b.onclick = () => {
+      const snap = JSON.stringify({ tx: S.tx }); const rm = new Set(); groups.forEach((x) => x.slice(1).forEach((t) => rm.add(t)));
+      S.tx = S.tx.filter((t) => !rm.has(t)); persist(); closeModal(); render(); toastUndo(`${rm.size} compra(s) repetida(s) removida(s).`, snap);
+    };
+  });
+}
 // ---------- importação ----------
+// Arquivo "Meu mês": apaga as contas do ano e coloca exatamente as do arquivo (não mexe em compras de cartão)
+function importMeuMes(obj) {
+  const y = String(obj.year), first = y + '-01', last = y + '-12';
+  S.budget = S.budget.filter((b) => !b.month.startsWith(y)).concat(obj.items.map((b) => ({ ...b })));
+  const keep = [];
+  for (const f of S.fixed) {
+    const E = f.end || '';
+    if (E && E < first) { keep.push(f); continue; }
+    if (f.start > last) { keep.push(f); continue; }
+    if (f.start < first) keep.push({ ...f, end: addMonths(first, -1) });
+    if (E === '' || E > last) keep.push({ ...f, id: uid(), start: addMonths(last, 1), end: E });
+  }
+  S.fixed = keep;
+  if (obj.salary != null) { S.salary[y] = obj.salary; Object.keys(S.salaryM).forEach((k) => { if (k.startsWith(y)) S.salaryM[k] = obj.salary; }); }
+  UI.mesY = y;
+}
 async function importObj(obj, replace) {
   if (obj.kind === 'backup') { S = obj.data; migrate(); return; }
+  if (obj.kind === 'meumes') return importMeuMes(obj);
   if (obj.kind !== 'planilhas') throw new Error('Formato desconhecido.');
-  if (replace) { S.tx = S.tx.filter((t) => !String(t.src || '').startsWith('planilha')); S.budget = []; }
+  // compras da planilha: sempre substitui (importar 2x não duplica)
+  S.tx = S.tx.filter((t) => !String(t.src || '').startsWith('planilha'));
+  if (replace) S.budget = [];
   for (const t of obj.transactions) S.tx.push({ id: uid(), ...t });
-  S.budget.push(...(obj.budget || [])); Object.assign(S.salary, obj.salary || {});
+  const have = new Set(S.budget.map((b) => b.month + '|' + b.label));
+  S.budget.push(...(obj.budget || []).filter((b) => !have.has(b.month + '|' + b.label))); Object.assign(S.salary, obj.salary || {});
   for (const l of obj.loans || []) if (!S.contracts.some((x) => x.name === l.name)) S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] });
   for (const [k, n] of Object.entries(obj.people || {})) if (!S.people[k]) S.people[k] = { name: n };
   for (const b of obj.banks || []) { const e = S.banks.find((x) => x.name === b.name); if (e) Object.assign(e, b); else S.banks.push(b); }
@@ -1053,7 +1117,7 @@ async function importObj(obj, replace) {
 function importFlow() {
   modal(`<h3>Importar arquivo</h3><p class="mut">Arquivo de histórico das planilhas ou backup do app.</p>
     <input type="file" id="f" accept=".json,application/json"><label>Senha do arquivo</label><input id="fp" type="password">
-    <label><input type="checkbox" id="rep" checked style="width:auto"> Substituir dados vindos de planilhas (mantém o que você lançou à mão)</label>
+    <label><input type="checkbox" id="rep" style="width:auto"> Também refazer as contas de "Meu mês" como na planilha (apaga as edições delas)</label>
     <button class="btn" id="ok">Importar</button>`, () => {
     $('#ok').onclick = async () => {
       const f = $('#f').files[0]; if (!f) return toast('Escolha o arquivo.');
@@ -1061,7 +1125,7 @@ function importFlow() {
       try {
         const obj = await Vault.openFile(await f.text(), $('#fp').value);
         if (obj.kind === 'backup' && !confirm('Restaurar backup? Isso substitui todos os dados atuais.')) { $('#ok').disabled = false; return; }
-        await importObj(obj, $('#rep').checked); await Vault.save(S); closeModal(); go('inicio'); toast(`Importado: ${S.tx.length} lançamentos.`, 4000);
+        await importObj(obj, $('#rep').checked); await Vault.save(S); closeModal(); if (obj.kind === 'meumes') { go('mes'); toast(`Meu mês ${obj.year} atualizado: ${obj.items.length} contas.`, 4000); } else { go('inicio'); toast(`Importado: ${S.tx.length} lançamentos.`, 4000); }
       } catch (e) { toast(e.message); const o = $('#ok'); if (o) { o.disabled = false; o.textContent = 'Importar'; } }
     };
   });
