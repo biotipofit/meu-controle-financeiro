@@ -63,7 +63,7 @@ const UI = { fMonth: '', fBank: '', dSeg: 'minhas', person: 'EU', pYear: '', pMo
 function emptyData() {
   return { v: 2, people: Object.fromEntries(Object.entries(DEFAULT_PEOPLE).map(([k, n]) => [k, { name: n }])),
     banks: DEFAULT_BANKS.map(([name, due, close]) => ({ name, due, close })), tx: [], invoices: {}, invReal: {}, settle: {}, rules: [],
-    accounts: [], loans: [], contracts: [], fixed: [], investments: [], budget: [], salary: {}, salaryM: {}, pluggy: { clientId: '', secret: '', items: [], map: {} }, settings: { lockMin: 3 } };
+    accounts: [], loans: [], contracts: [], fixed: [], investments: [], budget: [], salary: {}, salaryM: {}, income: [], pluggy: { clientId: '', secret: '', items: [], map: {} }, settings: { lockMin: 3, keepMin: 30 } };
 }
 
 // ---------- persistência ----------
@@ -125,17 +125,19 @@ async function showLock() {
   $('#app').classList.add('hidden'); $('#modal').classList.add('hidden'); $('#tabbar').classList.add('hidden');
   const L = $('#lock'); L.classList.remove('hidden');
   if (!(await Vault.exists())) return onboarding(1);
+  const back = await Vault.resume();
+  if (back) { S = back; return enterApp(); }
   const bio = await Vault.bioEnabled();
   L.innerHTML = `${LOGO}<h1>Meu Controle Financeiro</h1><p>Seus dados estão criptografados neste aparelho.</p>
+    ${bio ? `<button class="btn" id="bio">${ic('finger', 18)} Entrar com biometria</button><p class="mut" style="margin:14px 0 0">ou use a senha</p>` : ''}
     <label>Senha</label><input id="pw" type="password" autocomplete="current-password">
-    <button class="btn" id="go">${ic('lock', 18)} Entrar</button>
-    ${bio ? `<button class="btn sec" id="bio">${ic('finger', 18)} Entrar com biometria</button>` : ''}`;
+    <button class="btn ${bio ? 'sec' : ''}" id="go">${ic('lock', 18)} Entrar</button>`;
   const go = async () => {
     $('#go').disabled = true;
     try { S = await Vault.unlockPassword($('#pw').value); enterApp(); } catch (e) { toast(e.message); const g = $('#go'); if (g) g.disabled = false; }
   };
   $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
-  if (bio) { const b = async () => { try { S = await Vault.unlockBio(); enterApp(); } catch (e) { toast(e.message || 'Biometria cancelada.'); } }; $('#bio').onclick = b; }
+  if (bio) { const b = async () => { try { S = await Vault.unlockBio(); enterApp(); } catch (e) { toast(e.message || 'Biometria cancelada.'); } }; $('#bio').onclick = b; if (!document.hidden) b(); }
 }
 function onboarding(step) {
   const L = $('#lock'); L.classList.remove('hidden');
@@ -199,20 +201,21 @@ function migrate() {
   if (!S.settings.projParc) { if (extendPlanilha()) persist(); S.settings.projParc = true; }
   if (S.loans.length) { S.loans.forEach((l) => S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] })); S.loans = []; }
 }
-function enterApp() { migrate(); $('#lock').classList.add('hidden'); $('#lock').innerHTML = ''; $('#app').classList.remove('hidden'); $('#tabbar').classList.remove('hidden'); resetIdle(); render(); }
-function lockNow() { if (!S) return; Vault.save(S).finally(() => { S = null; Vault.lock(); $('#view').innerHTML = ''; const f = $('.fab'); if (f) f.remove(); showLock(); }); }
+function enterApp() { migrate(); Vault.remember(keepMin()); $('#lock').classList.add('hidden'); $('#lock').innerHTML = ''; $('#app').classList.remove('hidden'); $('#tabbar').classList.remove('hidden'); resetIdle(); render(); }
+const keepMin = () => (S && S.settings && S.settings.keepMin != null ? S.settings.keepMin : 30);
+function lockNow(forget) { if (!S) return; if (forget === true) Vault.forget(); Vault.save(S).finally(() => { S = null; Vault.lock(); $('#view').innerHTML = ''; const f = $('.fab'); if (f) f.remove(); showLock(); }); }
 let idleT = null, hideT = null;
-function resetIdle() { clearTimeout(idleT); if (S) idleT = setTimeout(lockNow, ((S.settings && S.settings.lockMin) || 3) * 60000); }
+function resetIdle() { clearTimeout(idleT); if (S) idleT = setTimeout(() => lockNow(true), ((S.settings && S.settings.lockMin) || 3) * 60000); }
 ['click', 'keydown', 'touchstart', 'scroll'].forEach((e) => document.addEventListener(e, resetIdle, { passive: true }));
-document.addEventListener('visibilitychange', () => { if (document.hidden) hideT = setTimeout(lockNow, 30000); else clearTimeout(hideT); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S) { Vault.remember(keepMin()); Vault.save(S).catch(() => {}); } hideT = setTimeout(lockNow, 30000); } else clearTimeout(hideT); });
 
 // ---------- navegação ----------
-const TABS = [['inicio', 'home', 'Início'], ['bancos', 'bank', 'Bancos'], ['faturas', 'card', 'Faturas'], ['dividas', 'debt', 'Dívidas'], ['invest', 'invest', 'Investir']];
+const TABS = [['inicio', 'home', 'Início'], ['mes', 'wallet', 'Meu mês'], ['bancos', 'bank', 'Bancos'], ['faturas', 'card', 'Faturas'], ['dividas', 'debt', 'Dívidas'], ['invest', 'invest', 'Investir']];
 $('#tabbar').innerHTML = TABS.map(([k, i, l]) => `<button data-tab="${k}"><span class="ti">${ic(i)}</span>${l}</button>`).join('');
 $$('#tabbar button').forEach((b) => b.onclick = () => go(b.dataset.tab));
 $('#btnLock').innerHTML = ic('lock', 20); $('#btnSet').innerHTML = ic('gear', 20);
-$('#btnLock').onclick = lockNow; $('#btnSet').onclick = () => go('ajustes');
-const SUB = { inicio: 'Visão geral', bancos: 'Contas e cartões', faturas: 'Conferência mês a mês', dividas: 'O que devo e quem me deve', invest: 'Seus investimentos', ajustes: 'Ajustes e segurança' };
+$('#btnLock').onclick = () => lockNow(true); $('#btnSet').onclick = () => go('ajustes');
+const SUB = { inicio: 'Visão geral', mes: 'Minhas contas mês a mês', bancos: 'Contas e cartões', faturas: 'Conferência mês a mês', dividas: 'O que devo e quem me deve', invest: 'Seus investimentos', ajustes: 'Ajustes e segurança' };
 // Cor do banco: a tela toda assume a cor do banco escolhido.
 function themeBank(b) {
   const r = document.documentElement.style;
@@ -229,7 +232,7 @@ function render() {
   const old = $('.fab'); if (old) old.remove();
   themeBank(tab === 'faturas' && UI.fBank ? UI.fBank : null);
   const v = $('#view'); v.classList.remove('view'); void v.offsetWidth; v.classList.add('view');
-  ({ inicio: vInicio, bancos: vBancos, faturas: vFaturas, dividas: vDividas, invest: vInvest, ajustes: vAjustes })[tab]();
+  ({ inicio: vInicio, mes: vMes, bancos: vBancos, faturas: vFaturas, dividas: vDividas, invest: vInvest, ajustes: vAjustes })[tab]();
   countUp(v);
 }
 function modal(html, onReady) {
@@ -264,17 +267,19 @@ const ctLeft = (c) => Math.max(0, (+c.total || 0) - ctPaid(c));
 const ctParcelIn = (c, m) => (c.n > 0 && c.start && m >= c.start && m <= addMonths(c.start, c.n - 1) ? +c.parcel || 0 : 0);
 // ---------- meu mês: salário x minhas dívidas ----------
 const CARD_LABELS = /^(NUBANK|INTER|MERCADO PAGO|MP|ITA[UÚ]|C&A|RENNER|RIACHUELO|BRADESCO)\b/i;
+const incomeOf = (m) => (S.income || []).filter((x) => x.start <= m && (!x.end || m <= x.end));
 function salaryOf(m) { return S.salaryM[m] != null ? S.salaryM[m] : S.salary[m.slice(0, 4)] || 0; }
 function myMonth(m) {
   let card = 0, others = 0;
   for (const t of S.tx) if (t.month === m) { if (t.person === 'EU') card += t.amount; else others += t.amount; }
   const contracts = S.contracts.filter((c) => c.mine !== false).map((c) => [c, ctParcelIn(c, m)]).filter((x) => x[1] > 0);
   const ctTot = contracts.reduce((s, x) => s + x[1], 0);
-  const bills = S.budget.filter((b) => b.month === m && b.amount && !CARD_LABELS.test(b.label)).map((b) => ({ label: b.label, amount: b.amount, src: 'planilha', ref: b }))
+  const bills = S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).map((b) => ({ label: b.label, amount: b.amount || 0, src: 'planilha', ref: b }))
     .concat(S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).map((f) => ({ label: f.label, amount: f.amount, src: 'fixa', id: f.id })));
   const billsTot = bills.reduce((s, b) => s + b.amount, 0);
-  const sal = salaryOf(m), spent = card + ctTot + billsTot;
-  return { sal, card, others, contracts, ctTot, bills, billsTot, spent, left: sal - spent, pct: sal ? Math.min(100, (spent / sal) * 100) : 0 };
+  const inc = incomeOf(m), incTot = inc.reduce((s, x) => s + x.amount, 0);
+  const sal = salaryOf(m), spent = card + ctTot + billsTot, gain = sal + incTot;
+  return { sal, inc, incTot, gain, card, others, contracts, ctTot, bills, billsTot, spent, left: gain - spent, pct: gain ? Math.min(100, (spent / gain) * 100) : 0 };
 }
 function myMonthCard(m) {
   const r = myMonth(m), cls = r.left < 0 ? 'bad' : r.pct > 80 ? 'warn' : 'ok';
@@ -291,27 +296,40 @@ function myMonthCard(m) {
 }
 function bindMyMonth(m, rerender) {
   $$('[data-mm]').forEach((b) => b.onclick = () => { UI.mm = addMonths(m, +b.dataset.mm); rerender(); });
-  $('#editSal').onclick = () => modal(`<h3>Meu salário</h3><label>Salário líquido (valor que cai na conta)</label><input id="sv" inputmode="decimal" value="${String(salaryOf(m)).replace('.', ',')}">
-    <label><input type="checkbox" id="sall" checked style="width:auto"> Usar esse valor de ${mLabel(m)} em diante</label><button class="btn" id="ok">Salvar</button>`, () => {
+  $('#editSal').onclick = () => salModal(m, rerender);
+  $('#bills').onclick = () => billsModal(m, rerender);
+}
+function salModal(m, rerender) {
+  const inc = incomeOf(m);
+  modal(`<h3>Entradas · ${mLong(m)}</h3><label>Salário líquido (valor que cai na conta)</label><input id="sv" inputmode="decimal" value="${String(salaryOf(m)).replace('.', ',')}">
+    <label><input type="checkbox" id="sall" checked style="width:auto"> Usar esse valor de ${mLabel(m)} em diante</label><button class="btn" id="ok">Salvar salário</button>
+    ${H2('Outras entradas')}
+    ${inc.map((x) => `<div class="row"><div class="l">${esc(x.label)}<small>${x.end === x.start ? 'só neste mês' : 'todo mês'}</small></div><div class="r">${brl(x.amount)} <button class="chip" data-ri="${x.id}">✕</button></div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
+    <label>Nova entrada (freela, aluguel, venda...)</label><div class="grid2"><input id="il" placeholder="Ex.: Freela"><input id="iv" inputmode="decimal" placeholder="Valor"></div>
+    <label><input type="checkbox" id="irep" style="width:auto"> Repetir todo mês a partir de ${mLabel(m)}</label><button class="btn sec" id="iadd">${ic('plus', 18)} Adicionar entrada</button>`, () => {
     $('#ok').onclick = () => {
       const v = num($('#sv').value);
       if ($('#sall').checked) { Object.keys(S.salaryM).forEach((k) => { if (k >= m) delete S.salaryM[k]; }); for (let i = 0; i < 120; i++) S.salaryM[addMonths(m, i)] = v; }
       else S.salaryM[m] = v;
       persist(); closeModal(); rerender();
     };
+    $$('[data-ri]').forEach((b) => b.onclick = () => { S.income = S.income.filter((x) => x.id !== b.dataset.ri); persist(); salModal(m, rerender); rerender(); });
+    $('#iadd').onclick = () => {
+      const l = $('#il').value.trim(), v = num($('#iv').value); if (!l || !v) return toast('Preencha nome e valor.');
+      S.income.push({ id: uid(), label: l.toUpperCase(), amount: v, start: m, end: $('#irep').checked ? '' : m }); persist(); salModal(m, rerender); rerender();
+    };
   });
-  $('#bills').onclick = () => billsModal(m, rerender);
 }
 function billsModal(m, rerender) {
   const r = myMonth(m);
   modal(`<h3>Contas fixas · ${mLong(m)}</h3><p class="mut">Gastos seus que não são cartão nem empréstimo.</p>
     ${r.bills.map((b, i) => `<div class="row"><div class="l">${esc(b.label)}<small>${b.src === 'fixa' ? 'todo mês' : 'da planilha'}</small></div><div class="r">${brl(b.amount)} ${b.id ? `<button class="chip" data-rf="${b.id}">✕</button>` : `<button class="chip" data-rb="${i}">✕</button>`}</div></div>`).join('') || '<p class="mut">Nenhuma.</p>'}
-    <label>Nova conta fixa</label><div class="grid2"><input id="fl" placeholder="Ex.: Faculdade"><input id="fv" inputmode="decimal" placeholder="Valor"></div>
+    <label>Nova conta fixa</label><div class="grid2"><input id="fl" placeholder="Ex.: Faculdade"><input id="fv" inputmode="decimal" placeholder="Valor (vazio = lembrete)"></div>
     <label><input type="checkbox" id="frep" checked style="width:auto"> Repetir todo mês a partir de ${mLabel(m)}</label><button class="btn" id="ok">${ic('plus', 18)} Adicionar</button>`, () => {
     $$('[data-rb]').forEach((b) => b.onclick = () => { const ref = r.bills[+b.dataset.rb].ref; S.budget = S.budget.filter((x) => x !== ref); persist(); billsModal(m, rerender); rerender(); });
     $$('[data-rf]').forEach((b) => b.onclick = () => { S.fixed = S.fixed.filter((f) => f.id !== b.dataset.rf); persist(); billsModal(m, rerender); rerender(); });
     $('#ok').onclick = () => {
-      const l = $('#fl').value.trim(), v = num($('#fv').value); if (!l || !v) return toast('Preencha nome e valor.');
+      const l = $('#fl').value.trim(), v = num($('#fv').value) || 0; if (!l) return toast('Preencha o nome.');
       S.fixed.push({ id: uid(), label: l.toUpperCase(), amount: v, start: m, end: $('#frep').checked ? '' : m }); persist(); billsModal(m, rerender); rerender();
     };
   });
@@ -471,6 +489,54 @@ function openInvoice(b, m) {
   });
 }
 
+// ---------- MEU MÊS (estilo planilha "Minhas dívidas") ----------
+const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5));
+function myItems(m) {
+  const r = myMonth(m), rows = [];
+  S.budget.filter((b) => b.month === m && !CARD_LABELS.test(b.label)).forEach((b) => rows.push({ label: b.label, amount: b.amount || 0, kind: b.amount ? 'conta' : 'alerta' }));
+  S.fixed.filter((f) => f.start <= m && (!f.end || m <= f.end)).forEach((f) => rows.push({ label: f.label, amount: f.amount || 0, kind: f.amount ? 'conta' : 'alerta', fixed: true }));
+  const per = {}; S.tx.forEach((t) => { if (t.month === m && t.person === 'EU') per[t.bank] = (per[t.bank] || 0) + t.amount; });
+  Object.entries(per).sort((a, b) => b[1] - a[1]).forEach(([b, v]) => rows.push({ label: b, amount: v, kind: 'cartao', bank: b }));
+  r.contracts.forEach(([c, v]) => rows.push({ label: `${c.name}${c.n ? ` (${mDiff(c.start, m) + 1}/${c.n})` : ''}`, amount: v, kind: 'contrato', id: c.id }));
+  return { r, rows };
+}
+function vMes() {
+  const cm = curMonth();
+  const ys = [...new Set([...years(), ...S.budget.map((b) => b.month.slice(0, 4)), cm.slice(0, 4)])].sort();
+  const y = UI.mesY || cm.slice(0, 4);
+  const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+  const all = months.map((m) => ({ m, ...myItems(m) }));
+  const yearSpent = all.reduce((s, x) => s + x.r.spent, 0), yearLeft = all.reduce((s, x) => s + x.r.left, 0);
+  const neg = all.filter((x) => x.r.sal && x.r.left < 0).length;
+  const row = (it, m) => {
+    if (it.kind === 'cartao') return `<div class="mi click" data-mic="${esc(it.bank)}|${m}"><span class="mdot" style="background:${bankColor(it.bank)}"></span>${bIco(it.bank, ';width:20px;height:20px;border-radius:6px;font-size:8px')}<span class="ml">${esc(it.label)}<small>minha parte</small></span><b>${brl(it.amount)}</b></div>`;
+    if (it.kind === 'alerta') return `<div class="mi alert"><span class="ml">⚠ ${esc(it.label)}</span><b>conferir</b></div>`;
+    return `<div class="mi${it.kind === 'contrato' ? ' ct' : ''}"><span class="ml">${esc(it.label)}${it.kind === 'contrato' ? '<small>contrato</small>' : ''}</span><b>${brl(it.amount)}</b></div>`;
+  };
+  $('#view').innerHTML = `
+    <div class="mscroll">${ys.map((x) => `<button class="mchip ${x === y ? 'on' : ''}" data-my="${x}">${x}</button>`).join('')}</div>
+    <div class="stagger">
+    <div class="card"><h2>${ic('wallet', 16)} Minhas dívidas ${y}</h2>
+      <div class="grid2"><div class="stat"><small>Gastos no ano</small><b>${money(yearSpent)}</b></div><div class="stat"><small>Sobrou no ano</small><b class="${yearLeft < 0 ? 'bad' : 'ok'}">${money(yearLeft)}</b></div></div>
+      <small class="mut">${neg ? `${neg} mês(es) no vermelho. ` : ''}Toque num mês para adicionar ou tirar contas.</small></div>
+    <div class="mgrid">
+    ${all.map(({ m, r, rows }) => `<div class="card mcard ${m === cm ? 'now' : ''}" id="mc-${m}">
+      <div class="mh"><b>${esc(MESES[+m.slice(5) - 1])}</b><span class="click" data-msal="${m}">Salário ${brl(r.sal)} ✎</span></div>
+      ${rows.map((it) => row(it, m)).join('') || '<p class="mut" style="margin:8px 0">Nada lançado.</p>'}
+      <div class="mcalc">
+        <div class="mt"><span>Salário</span><b>${brl(r.sal)}</b></div>
+        ${r.inc.map((x) => `<div class="mt"><span>+ ${esc(x.label)}</span><b>${brl(x.amount)}</b></div>`).join('')}
+        <div class="mt minus"><span>− Total de gastos</span><b>${brl(r.spent)}</b></div>
+        <div class="mt res ${r.left < 0 ? 'neg' : 'pos'}"><span>= ${r.left < 0 ? 'Faltou' : 'Valor que sobrou'}</span><b>${brl(r.left)}</b></div>
+      </div>
+      <button class="btn sm sec" data-madd="${m}">${ic('plus', 16)} Contas do mês</button></div>`).join('')}
+    </div></div>`;
+  const now = $('#mc-' + cm); if (now && y === cm.slice(0, 4)) setTimeout(() => now.scrollIntoView({ block: 'center' }), 50);
+  $$('[data-my]').forEach((b) => b.onclick = () => { UI.mesY = b.dataset.my; render(); });
+  $$('[data-madd]').forEach((b) => b.onclick = () => billsModal(b.dataset.madd, render));
+  $$('[data-mic]').forEach((r) => r.onclick = () => { const [b, m] = r.dataset.mic.split('|'); purchases({ bank: b, month: m, person: 'EU' }); });
+  $$('[data-msal]').forEach((s) => s.onclick = () => { const m = s.dataset.msal; UI.mm = m; salModal(m, render); });
+}
 // ---------- PDF (impressão local) ----------
 function pdfReport(m, bankF, detail) {
   const inv = invoices();
@@ -860,7 +926,9 @@ async function vAjustes() {
       <button class="btn sec" id="addBank">${ic('plus', 18)} Cartão</button></div>
     <div class="card"><h2>${ic('lock', 16)} Segurança</h2>
       ${bioOk ? `<button class="btn ${bioOn ? 'sec' : ''}" id="bio">${ic('finger', 18)} ${bioOn ? 'Desativar biometria' : 'Ativar biometria'}</button>` : '<p class="mut">Biometria não disponível neste navegador.</p>'}
-      <label>Bloquear após inatividade</label><select id="lk">${[1, 2, 3, 5, 10].map((n) => opt(n, n + ' min', S.settings.lockMin)).join('')}</select>
+      <label>Ao sair do app, continuar desbloqueado por</label><select id="kp">${[[0, 'Nada (sempre pedir senha/biometria)'], [5, '5 minutos'], [30, '30 minutos'], [60, '1 hora'], [240, '4 horas'], [1440, '1 dia']].map(([n, l]) => opt(n, l, keepMin())).join('')}</select>
+      <small class="mut">O cadeado lá em cima sempre bloqueia na hora.</small>
+      <label>Bloquear com o app aberto e parado há</label><select id="lk">${[1, 2, 3, 5, 10, 30].map((n) => opt(n, n + ' min', S.settings.lockMin)).join('')}</select>
       <button class="btn sec" id="cpw">Trocar senha</button></div>
     <div class="card"><h2>Importar e backup</h2><button class="btn" id="imp">${ic('download', 18)} Importar arquivo</button><button class="btn sec" id="exp">💾 Backup criptografado</button></div>
     <div class="card"><h2>Open Finance (Meu Pluggy) · somente leitura</h2>
@@ -881,6 +949,7 @@ async function vAjustes() {
     };
   });
   const bb = $('#bio'); if (bb) bb.onclick = async () => { try { if (bioOn) { await Vault.disableBio(); toast('Biometria desativada.'); } else { await Vault.enableBio(); toast('Biometria ativada.'); } render(); } catch (e) { toast(e.message || 'Não foi possível.'); } };
+  $('#kp').onchange = (e) => { S.settings.keepMin = +e.target.value; persist(); Vault.remember(keepMin()); toast('Salvo.'); };
   $('#lk').onchange = (e) => { S.settings.lockMin = +e.target.value; persist(); resetIdle(); };
   $('#cpw').onclick = () => modal(`<h3>Trocar senha</h3><label>Senha atual</label><input id="o" type="password"><label>Nova senha</label><input id="n1" type="password"><label>Repita</label><input id="n2" type="password"><button class="btn" id="ok">Trocar</button>`, () => {
     $('#ok').onclick = async () => { if ($('#n1').value.length < 8 || $('#n1').value !== $('#n2').value) return toast('Nova senha inválida ou diferente.'); try { await Vault.changePassword($('#o').value, $('#n1').value); closeModal(); toast('Senha trocada.'); } catch (e) { toast('Senha atual incorreta.'); } };

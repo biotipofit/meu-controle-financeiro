@@ -160,8 +160,26 @@ const Vault = (() => {
     const box = await get('data');
     return JSON.parse(dec.decode(await aesDec(dataKey, box)));
   }
+  // Sessão lembrada: a chave dos dados fica guardada cifrada por uma chave do aparelho
+  // NÃO exportável (o navegador nunca entrega os bytes dela), com prazo de validade.
+  async function devKey() {
+    let k = await get('devkey');
+    if (!k) { k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await put('devkey', k); }
+    return k;
+  }
+  async function remember(minutes) {
+    if (!minutes || !rawKey) return forget();
+    await put('sess', { box: await aesEnc(await devKey(), rawKey), exp: Date.now() + minutes * 60000 });
+  }
+  async function forget() { await del('sess'); await del('devkey'); }
+  async function resume() {
+    const s = await get('sess');
+    if (!s) return null;
+    if (Date.now() > s.exp) { await forget(); return null; }
+    try { rawKey = await aesDec(await devKey(), s.box); dataKey = await importData(rawKey); return await load(); } catch (e) { await forget(); return null; }
+  }
   function lock() { dataKey = null; if (rawKey) rawKey.fill(0); rawKey = null; }
-  async function wipe() { lock(); await del('meta'); await del('data'); }
+  async function wipe() { lock(); await forget(); await del('meta'); await del('data'); }
 
   // Arquivo de backup/importação: JSON criptografado com uma senha própria.
   async function sealFile(obj, password) {
@@ -178,5 +196,5 @@ const Vault = (() => {
   }
 
   return { exists, create, unlockPassword, changePassword, bioAvailable, bioEnabled, enableBio, unlockBio, disableBio,
-    save, load, lock, wipe, sealFile, openFile, isUnlocked: () => !!dataKey };
+    save, load, lock, wipe, remember, forget, resume, sealFile, openFile, isUnlocked: () => !!dataKey };
 })();

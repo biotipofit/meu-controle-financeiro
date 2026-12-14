@@ -167,6 +167,37 @@ body.themed .card{border-color:color-mix(in srgb,var(--tint) 35%,transparent)}
 html,body,.top,.card,.mchip,.btn,.tabs .ti{transition:background .35s,border-color .35s,box-shadow .35s}
 .hero .row .l small{color:rgba(255,255,255,.88)}
 
+/* ---------- Meu mês ---------- */
+.mgrid{display:grid;grid-template-columns:1fr;gap:0}
+@media(min-width:760px){.mgrid{grid-template-columns:1fr 1fr;gap:0 14px}}
+@media(min-width:1100px){.mgrid{grid-template-columns:1fr 1fr 1fr}}
+.card.mcard{background:#f7f8fc;color:#1b2333;border:1px solid #e3e8f0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.mcard.now{border-color:#7c4dff;box-shadow:0 0 0 3px rgba(124,77,255,.55),0 10px 30px rgba(0,0,0,.35)}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;padding-bottom:8px;border-bottom:2px solid #e3e8f0}
+.mh b{font-size:17px;text-transform:capitalize;color:#0f1b3d}
+.mh span{white-space:nowrap;font-size:12px;color:#3b4a66;background:#e8ecf6;padding:4px 9px;border-radius:20px}
+.mi{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #edf0f5;font-size:14px;color:#1b2333}
+.mi:nth-of-type(even){background:#fff}
+.mi .ml{flex:1;min-width:0}
+.mi .ml small{display:block;font-size:10.5px;color:#7a869c}
+.mi b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0f1b3d}
+.mi .mdot{width:4px;align-self:stretch;border-radius:3px;margin-right:-2px}
+.mi .ico{flex:none}
+.mi.ct b{color:#6d28d9}
+.mi.alert,.mi.alert b{color:#d61f3d}
+.mi.alert{background:#fff0f2}
+.mi.alert b{font-size:12px;text-transform:uppercase}
+.mcard p.mut{color:#7a869c}
+.mcalc{margin-top:10px;background:#eef1f8;border-radius:12px;padding:6px 12px 8px}
+.mt{display:flex;justify-content:space-between;padding:5px 0;font-size:14px;color:#3b4a66}
+.mt b{font-variant-numeric:tabular-nums;color:#0f1b3d}
+.mt.minus b{color:#d61f3d}
+.mt.res{border-top:2px solid #cfd6e4;margin-top:4px;padding-top:8px;font-weight:700;font-size:15px}
+.mt.res span{color:#0f1b3d}
+.mt.pos b{color:#15803d}
+.mt.neg b{color:#d61f3d}
+.mcard .btn{margin-top:10px}
+.mcard .btn.sec{background:#e8ecf6;color:#27357a;border-color:#d5dce8}
 /* ---------- relatório PDF ---------- */
 #print{display:none}
 @media print{
