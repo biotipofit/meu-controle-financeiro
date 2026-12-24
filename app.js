@@ -207,7 +207,7 @@ function migrate() {
   if (!S.settings.projParc) { if (extendPlanilha()) persist(); S.settings.projParc = true; }
   if (S.loans.length) { S.loans.forEach((l) => S.contracts.push({ id: uid(), type: 'Empréstimo', name: l.name, inst: '', total: l.initial, n: 0, parcel: 0, start: '', mine: true, payments: l.payments || [] })); S.loans = []; }
 }
-function enterApp() { migrate(); Vault.remember(keepMin()); $('#lock').classList.add('hidden'); $('#lock').innerHTML = ''; $('#app').classList.remove('hidden'); $('#tabbar').classList.remove('hidden'); resetIdle(); render(); }
+function enterApp() { migrate(); Vault.remember(keepMin()); Vault.snapshot(today()).catch(() => {}); $('#lock').classList.add('hidden'); $('#lock').innerHTML = ''; $('#app').classList.remove('hidden'); $('#tabbar').classList.remove('hidden'); resetIdle(); render(); }
 const keepMin = () => (S && S.settings && S.settings.keepMin != null ? S.settings.keepMin : 30);
 function lockNow(forget) { if (!S) return; if (forget === true) Vault.forget(); Vault.save(S).finally(() => { S = null; Vault.lock(); $('#view').innerHTML = ''; const f = $('.fab'); if (f) f.remove(); showLock(); }); }
 let idleT = null, hideT = null;
@@ -219,6 +219,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 const TABS = [['inicio', 'home', 'Início'], ['mes', 'wallet', 'Meu mês'], ['bancos', 'bank', 'Bancos'], ['faturas', 'card', 'Faturas'], ['dividas', 'debt', 'Dívidas'], ['invest', 'invest', 'Investir']];
 $('#tabbar').innerHTML = TABS.map(([k, i, l]) => `<button data-tab="${k}"><span class="ti">${ic(i)}</span>${l}</button>`).join('');
 $$('#tabbar button').forEach((b) => b.onclick = () => go(b.dataset.tab));
+$('#btnBk').innerHTML = ic('download', 20); $('#btnBk').onclick = () => { if (S) backupNow(); };
 $('#btnLock').innerHTML = ic('lock', 20); $('#btnSet').innerHTML = ic('gear', 20);
 $('#btnLock').onclick = () => lockNow(true); $('#btnSet').onclick = () => go('ajustes');
 const SUB = { inicio: 'Visão geral', mes: 'Minhas contas mês a mês', bancos: 'Contas e cartões', faturas: 'Conferência mês a mês', dividas: 'O que devo e quem me deve', invest: 'Seus investimentos', ajustes: 'Ajustes e segurança' };
@@ -235,6 +236,7 @@ function render() {
   _ppl = null;
   $$('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $('#sub').textContent = SUB[tab] || '';
+  $('#btnBk').classList.toggle('bkdone', backupDone()); $('#btnBk').title = backupDone() ? 'Backup de hoje feito ✓ (toque para fazer de novo)' : 'Fazer backup agora';
   const old = $('.fab'); if (old) old.remove();
   themeBank(tab === 'faturas' && UI.fBank ? UI.fBank : null);
   const v = $('#view'); v.classList.remove('view'); void v.offsetWidth; v.classList.add('view');
@@ -411,6 +413,36 @@ function editContract(c) {
 }
 
 // ---------- INÍCIO (dashboard) ----------
+// ---------- backup diário ----------
+const backupDone = () => S.settings.lastBackup === today();
+async function backupNow() {
+  await Vault.save(S);
+  const txt = await Vault.exportVault(), name = `backup-meu-controle-${today()}.json`;
+  const file = new File([txt], name, { type: 'application/json' });
+  let ok = false;
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    try { await navigator.share({ files: [file], title: name }); ok = true; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!ok) { const el = document.createElement('a'); el.href = URL.createObjectURL(file); el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 5000); }
+  S.settings.lastBackup = today(); persist(); render();
+  toast(`Pedro, backup de hoje (${dmy(today())}) feito ✓`, 5000);
+}
+function backupCard() {
+  const last = S.settings.lastBackup;
+  return backupDone() ? `<div class="card bkok"><div class="row" style="border:0"><span class="ico" style="background:linear-gradient(135deg,#16a34a,#22c55e)">${ic('check', 18)}</span><div class="l"><b>Backup de hoje feito ✓</b><small>${dmy(today())} · arquivo criptografado salvo</small></div></div></div>`
+    : `<div class="card bkwarn"><div class="row" style="border:0"><span class="ico" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">💾</span><div class="l"><b>Pedro, faça o backup de hoje</b><small>${last ? 'Último: ' + dmy(last) : 'Nenhum backup feito ainda'}</small></div></div>
+      <button class="btn" id="bkNow">💾 Fazer backup agora</button></div>`;
+}
+async function snapsModal() {
+  const L = await Vault.listSnaps();
+  modal(`<h3>Cópias automáticas</h3><p class="mut">Todo dia, ao abrir o app, ele guarda uma cópia criptografada aqui dentro (últimos 7 dias). Serve para voltar atrás se você apagar algo sem querer.</p>
+    ${L.map((d) => `<div class="row"><div class="l"><b>${dmy(d)}</b><small>cópia do início do dia</small></div><div class="r"><button class="chip" data-snap="${d}">Restaurar</button></div></div>`).join('') || '<p class="mut">Ainda não há cópias.</p>'}`, () => {
+    $$('[data-snap]').forEach((b) => b.onclick = async () => {
+      if (!confirm(`Voltar todos os dados para como estavam em ${dmy(b.dataset.snap)}? O que você lançou depois disso será perdido.`)) return;
+      const snap = JSON.stringify(S); S = await Vault.readSnap(b.dataset.snap); migrate(); persist(); closeModal(); render(); toastUndo(`Dados de ${dmy(b.dataset.snap)} restaurados.`, snap);
+    });
+  });
+}
 function vInicio() {
   const V = $('#view');
   if (!S.tx.length && !S.accounts.length) {
@@ -418,6 +450,7 @@ function vInicio() {
     $('#imp').onclick = importFlow; return;
   }
   const cm = curMonth(), { by, total: cardDebt, inv } = openDebt();
+  setTimeout(() => { const v0 = $('#view'); if (tab === 'inicio' && v0 && !$('#bkSlot')) { v0.insertAdjacentHTML('afterbegin', `<div id="bkSlot">${backupCard()}</div>`); const b = $('#bkNow'); if (b) b.onclick = backupNow; } }, 0);
   const total = cardDebt + S.contracts.filter((c) => c.mine !== false).reduce((a, c) => a + ctLeft(c), 0);
   const saldo = S.accounts.reduce((s, a) => s + (+a.balance || 0), 0);
   const invTot = S.investments.reduce((s, a) => s + (+a.current || 0), 0);
@@ -530,7 +563,7 @@ function openInvoice(b, m) {
     $('#chk').onclick = () => { const v = $('#real').value.trim(); if (v === '') delete S.invReal[k]; else S.invReal[k] = num(v); persist(); const d = S.invReal[k] != null ? Math.round((S.invReal[k] - tot) * 100) / 100 : null; toast(d == null ? 'Removido.' : Math.abs(d) < 0.01 ? '✓ Confere com o banco!' : `Diferença de ${brl(d)}`); render(); openInvoice(b, m); };
     $('#pay').onclick = () => { S.invoices[k] = !paid; persist(); closeModal(); render(); toast(!paid ? 'Fatura marcada como paga.' : 'Fatura reaberta.'); };
     $$('[data-tx]').forEach((r) => r.onclick = () => editTx(S.tx.find((t) => t.id === r.dataset.tx), () => openInvoice(b, m)));
-    $('#add').onclick = () => newTx({ bank: b, month: m });
+    $('#add').onclick = () => newTx({ bank: b, month: m, back: () => openInvoice(b, m) });
   });
 }
 
@@ -945,7 +978,9 @@ function newTx(pre = {}) {
     <div class="grid2"><div><label>Valor total</label><input id="nv" inputmode="decimal" placeholder="0,00"></div><div><label>Parcelas</label><input id="nn" type="number" min="1" max="48" value="1"></div></div>
     <label>Primeira fatura</label><input type="month" id="nm">
     <label>Quem comprou?</label>${personChips(person, '')}
-    <button class="btn" id="ns">${ic('plus', 18)} Lançar</button>`, (root) => {
+    <button class="btn" id="ns">${ic('plus', 18)} Lançar e continuar</button>
+    <div id="nlist"></div><button class="btn sec hidden" id="ndone">${ic('check', 18)} Concluir</button>`, (root) => {
+    let cnt = 0;
     const upd = () => { $('#nm').value = pre.month && !touched ? pre.month : billMonth($('#nb').value, $('#ndt').value || today()); };
     upd(); $('#nb').onchange = () => { touched = true; upd(); }; $('#ndt').onchange = () => { touched = true; upd(); };
     $('#nd').onchange = () => { const g = guessPerson({ desc: $('#nd').value, bank: $('#nb').value }); if (g) { person = g; $$('[data-pc]', root).forEach((x) => x.classList.toggle('on', x.dataset.pc === g)); } };
@@ -955,8 +990,13 @@ function newTx(pre = {}) {
       if (!d || !tot) return toast('Preencha descrição e valor.');
       const parc = Math.round((tot / n) * 100) / 100;
       for (let i = 0; i < n; i++) S.tx.push({ id: uid(), bank: $('#nb').value, month: addMonths($('#nm').value, i), date: $('#ndt').value, desc: n > 1 ? `${d} (${i + 1}/${n})` : d, person, amount: i === n - 1 ? Math.round((tot - parc * (n - 1)) * 100) / 100 : parc, src: 'manual' });
-      persist(); closeModal(); render(); toast(n > 1 ? `${n} parcelas lançadas.` : 'Compra lançada.');
+      persist(); render(); cnt++;
+      toast(`${n > 1 ? `${n} parcelas lançadas` : 'Compra lançada'} ✓ · ${cnt} nesta sessão`);
+      $('#nd').value = ''; $('#nv').value = ''; $('#nn').value = '1'; $('#nd').focus();
+      $('#nlist').insertAdjacentHTML('afterbegin', `<div class="row"><div class="l">${esc(d)}<small>${esc(pName(person))} · ${esc($('#nb').value)}</small></div><div class="r">${brl(tot)}${n > 1 ? `<br><small>${n}x</small>` : ''}</div></div>`);
+      $('#ndone').classList.remove('hidden');
     };
+    $('#ndone').onclick = () => { closeModal(); if (pre.back) pre.back(); };
   });
 }
 
@@ -1059,7 +1099,7 @@ async function vAjustes() {
       <small class="mut">O cadeado lá em cima sempre bloqueia na hora.</small>
       <label>Bloquear com o app aberto e parado há</label><select id="lk">${[1, 2, 3, 5, 10, 30].map((n) => opt(n, n + ' min', S.settings.lockMin)).join('')}</select>
       <button class="btn sec" id="cpw">Trocar senha</button></div>
-    <div class="card"><h2>Importar e backup</h2><button class="btn" id="imp">${ic('download', 18)} Importar arquivo</button><button class="btn sec" id="exp">💾 Backup criptografado</button><button class="btn sec" id="dups">🔎 Procurar duplicados</button></div>
+    <div class="card"><h2>Importar e backup</h2><button class="btn" id="imp">${ic('download', 18)} Importar arquivo</button><button class="btn" id="bk2">💾 Fazer backup de hoje</button><small class="mut">${S.settings.lastBackup ? 'Último backup: ' + dmy(S.settings.lastBackup) : 'Nenhum backup feito ainda'} · abre com a senha do app</small><button class="btn sec" id="snaps">🕘 Cópias automáticas (7 dias)</button><button class="btn sec" id="exp">Backup com outra senha</button><button class="btn sec" id="dups">🔎 Procurar duplicados</button></div>
     <div class="card"><h2>Open Finance (Meu Pluggy) · somente leitura</h2>
       <p class="mut">Grátis para uso pessoal. Nenhuma senha de banco fica no app; aqui ficam só as chaves de leitura, criptografadas.</p>
       <label>Client ID</label><input id="pc" value="${esc(PL.clientId)}" autocomplete="off"><label>Client Secret</label><input id="ps" type="password" value="${esc(PL.secret)}" autocomplete="off">
@@ -1071,6 +1111,7 @@ async function vAjustes() {
   $$('[data-pp]').forEach((r) => r.onclick = () => editPerson(r.dataset.pp)); $('#addP').onclick = () => editPerson(null);
   $('#imp').onclick = importFlow;
   $('#dups').onclick = dupModal;
+  $('#bk2').onclick = backupNow; $('#snaps').onclick = snapsModal;
   $('#exp').onclick = () => modal(`<h3>Backup criptografado</h3><p class="mut">Escolha uma senha para o arquivo. Sem ela o arquivo é ilegível.</p><label>Senha do backup</label><input id="bp" type="password"><button class="btn" id="ok">Gerar arquivo</button>`, () => {
     $('#ok').onclick = async () => {
       const pw = $('#bp').value; if (pw.length < 8) return toast('Use pelo menos 8 caracteres.');
@@ -1176,7 +1217,7 @@ async function importObj(obj, replace) {
   extendPlanilha(); migrate();
 }
 function importFlow() {
-  modal(`<h3>Importar arquivo</h3><p class="mut">Arquivo de histórico das planilhas ou backup do app.</p>
+  modal(`<h3>Importar arquivo</h3><p class="mut">Arquivo de histórico das planilhas, do Meu mês ou backup do app (backup diário: use a senha do app).</p>
     <input type="file" id="f" accept=".json,application/json"><label>Senha do arquivo</label><input id="fp" type="password">
     <label><input type="checkbox" id="rep" style="width:auto"> Também refazer as contas de "Meu mês" como na planilha (apaga as edições delas)</label>
     <button class="btn" id="ok">Importar</button>`, () => {

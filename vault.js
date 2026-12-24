@@ -179,6 +179,23 @@ const Vault = (() => {
     try { rawKey = await aesDec(await devKey(), s.box); dataKey = await importData(rawKey); return await load(); } catch (e) { await forget(); return null; }
   }
   function lock() { dataKey = null; if (rawKey) rawKey.fill(0); rawKey = null; }
+  // Backup = cópia exata do cofre (já criptografado com a senha do app). Só abre com a senha do app.
+  async function exportVault() {
+    const meta = await get('meta'), data = await get('data');
+    return JSON.stringify({ app: 'minhas-dividas', v: 1, kind: 'vault', kdf: 'PBKDF2-SHA256', iter: meta.iter, salt: meta.salt, pw: meta.pw, data, date: new Date().toISOString() });
+  }
+  // Cópias diárias automáticas dentro do próprio app (últimos 7 dias), criptografadas
+  async function snapshot(day) {
+    if (!dataKey) return false;
+    const list = (await get('snaps')) || [];
+    if (list.includes(day)) return false;
+    await put('snap:' + day, await get('data'));
+    list.push(day); list.sort();
+    while (list.length > 7) await del('snap:' + list.shift());
+    await put('snaps', list); return true;
+  }
+  async function listSnaps() { return ((await get('snaps')) || []).slice().reverse(); }
+  async function readSnap(day) { const box = await get('snap:' + day); return JSON.parse(dec.decode(await aesDec(dataKey, box))); }
   async function wipe() { lock(); await forget(); await del('meta'); await del('data'); }
 
   // Arquivo de backup/importação: JSON criptografado com uma senha própria.
@@ -192,9 +209,14 @@ const Vault = (() => {
     const f = JSON.parse(text);
     if (f.app !== 'minhas-dividas') throw new Error('Arquivo não reconhecido.');
     const k = await pwKey(password, unb64(f.salt), f.iter);
+    if (f.kind === 'vault') {
+      let raw; try { raw = await aesDec(k, f.pw); } catch (e) { throw new Error('Senha incorreta (use a senha do app de quando o backup foi feito).'); }
+      const dk = await importData(raw);
+      return { kind: 'backup', data: JSON.parse(dec.decode(await aesDec(dk, f.data))) };
+    }
     try { return JSON.parse(dec.decode(await aesDec(k, f))); } catch (e) { throw new Error('Senha do arquivo incorreta.'); }
   }
 
   return { exists, create, unlockPassword, changePassword, bioAvailable, bioEnabled, enableBio, unlockBio, disableBio,
-    save, load, lock, wipe, remember, forget, resume, sealFile, openFile, isUnlocked: () => !!dataKey };
+    save, load, lock, wipe, remember, forget, resume, exportVault, snapshot, listSnaps, readSnap, sealFile, openFile, isUnlocked: () => !!dataKey };
 })();

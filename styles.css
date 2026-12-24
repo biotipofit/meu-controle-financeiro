@@ -167,6 +167,9 @@ body.themed .card{border-color:color-mix(in srgb,var(--tint) 35%,transparent)}
 html,body,.top,.card,.mchip,.btn,.tabs .ti{transition:background .35s,border-color .35s,box-shadow .35s}
 .hero .row .l small{color:rgba(255,255,255,.88)}
 
+#btnBk{position:relative}
+#btnBk:not(.bkdone)::after{content:'';position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 2px #0b1020}
+#btnBk.bkdone::after{content:'✓';position:absolute;top:2px;right:3px;font-size:10px;font-weight:800;color:#22c55e}
 /* ---------- Meu mês ---------- */
 .mgrid{display:grid;grid-template-columns:1fr;gap:0}
 @media(min-width:760px){.mgrid{grid-template-columns:1fr 1fr;gap:0 14px}}
